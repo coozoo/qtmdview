@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Categories=Office;Viewer;TextEditor;
+Name=Qt Markdown View
+GenericName=Markdown Viewer
+Comment=Read Markdown documents, and edit them when needed
+Keywords=markdown;md;viewer;editor;readme;
+Exec=qtmdview %F
+Icon=qtmdview
+MimeType=text/markdown;text/x-markdown;
+Terminal=false

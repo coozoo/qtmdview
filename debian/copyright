@@ -1,0 +1,4 @@
+License: GPL-3.0-only
+License-Reference: https://raw.githubusercontent.com/coozoo/qtmdview/main/LICENSE
+Comment: built-in third-party code in 3rdparty/: md4c (MIT), litehtml (BSD-3-Clause),
+ gumbo (Apache-2.0), qlitehtml (GPL-3.0-only WITH Qt-GPL-exception-1.0)

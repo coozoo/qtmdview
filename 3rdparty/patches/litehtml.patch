@@ -1,0 +1,36 @@
+--- a/litehtml/include/litehtml/render_item.h
++++ b/litehtml/include/litehtml/render_item.h
+@@ -86,6 +86,13 @@
+             return m_children;
+         }
+ 
++        // qtmdview: the scroll position and size of an overflow: auto or scroll box, for drawing
++        // its scrollbar; empty for other boxes
++        const std::shared_ptr<scroll_view>& get_scroll_view() const
++        {
++            return m_scroll_view;
++        }
++
+     	// Access to the m_pos
+         position& pos()
+         {
+--- a/litehtml/src/render_item.cpp
++++ b/litehtml/src/render_item.cpp
+@@ -840,6 +840,17 @@
+ 
+     for (const auto& el : m_children)
+     {
++        // qtmdview: a block of the flow wholly above or below the part drawn is not walked into:
++        // litehtml would walk the whole document for every repaint and every printed page. The
++        // pass for positioned elements still looks through it, for those placed elsewhere.
++        if (clip && flag != draw_positioned && !el->src_el()->is_inline() && !el->src_el()->is_positioned()
++            && el->src_el()->css().get_float() == float_none)
++        {
++            const pixel_t top = pos.y + el->top();
++            const pixel_t bottom = pos.y + el->bottom();
++            if (bottom < clip->top() || top > clip->bottom())
++                continue;
++        }
+         if (el->is_visible())
+         {
+             bool process = true;

@@ -1,0 +1,79 @@
+#-------------------------------------------------
+#
+# Qt Markdown View: a Markdown viewer that is an editor when asked
+#
+#-------------------------------------------------
+
+QT       += core gui widgets
+
+TARGET = qtmdview
+TEMPLATE = app
+TRANSLATIONS = ./translations/$${TARGET}_en_US.ts ./translations/$${TARGET}_uk_UA.ts
+
+CONFIG += c++17
+# the translations are built and go into the program (as :/i18n), so no file is to be found
+CONFIG += lrelease embed_translations
+# No QT_NO_DEBUG_OUTPUT, as the other programs have: with it qlitehtml's qDebug(log) does not
+# compile (log is then also ::log of <cmath>). Its category shows critical messages only anyway.
+
+INCLUDEPATH += $$PWD/src
+
+# Everything it needs besides Qt is in 3rdparty/ and built in: no library to find on any system,
+# and the same rendering everywhere (see 3rdparty/README.md)
+include(3rdparty/md4c.pri)
+include(3rdparty/qlitehtml.pri)
+
+SOURCES += main.cpp \
+    src/appearance.cpp \
+    src/contentsview.cpp \
+    src/documentview.cpp \
+    src/mainwindow.cpp \
+    src/markdownhighlighter.cpp \
+    src/markdownrenderer.cpp \
+    src/pdfexport.cpp \
+    src/preferencesdialog.cpp \
+    src/sourceeditor.cpp \
+    src/textfile.cpp
+
+HEADERS += \
+    src/appearance.h \
+    src/contentsview.h \
+    src/documentview.h \
+    src/mainwindow.h \
+    src/markdownhighlighter.h \
+    src/markdownrenderer.h \
+    src/pdfexport.h \
+    src/preferencesdialog.h \
+    src/sourceeditor.h \
+    src/textfile.h
+
+RESOURCES += resources/qtmdview.qrc
+
+win32:RC_FILE = qtmdview.rc
+macx:ICON = qtmdview.icns
+
+binary.files += $$TARGET
+binary.path = /usr/bin
+icon.files += images/qtmdview.png
+icon.path += /usr/share/icons/hicolor/256x256/apps
+desktop.files += $${TARGET}.desktop
+desktop.path += /usr/share/applications/
+metainfo.files += io.github.coozoo.qtmdview.metainfo.xml
+metainfo.path = /usr/share/metainfo
+INSTALLS += binary icon desktop metainfo
+
+# Tests are opt-in: pass `CONFIG+=tests` to qmake to add the `check`
+# target. Release builds (build_all.yml) never set it.
+#
+# Tests build into a shadow subdir under the current Makefile dir
+# ($$OUT_PWD). Source path comes from $$PWD.
+tests {
+    check.commands = \
+        mkdir -p $$OUT_PWD/tests-shadow && \
+        cd $$OUT_PWD/tests-shadow && \
+        $(QMAKE) $$PWD/tests/tests.pro && \
+        $(MAKE) && \
+        QT_QPA_PLATFORM=offscreen ./renderer/tst_renderer
+
+    QMAKE_EXTRA_TARGETS += check
+}

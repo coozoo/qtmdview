@@ -1,0 +1,561 @@
+--- a/qlitehtml/container_qpainter.h
++++ b/qlitehtml/container_qpainter.h
+@@ -6,6 +6,8 @@
+ #include "qlitehtml_global.h"
+ 
+ #include <QByteArray>
++#include <QHash>
++#include <QStringList>
+ #include <QPaintDevice>
+ #include <QPainter>
+ #include <QPoint>
+@@ -56,6 +58,27 @@
+     int documentWidth() const;
+     int documentHeight() const;
+     int anchorY(const QString &anchorName) const;
++    // qtmdview: where the elements with these ids start (the top of their border box), found in
++    // one walk through the document instead of one for each; an id not found is left out
++    QHash<QString, int> anchorYs(const QStringList &ids) const;
++    // qtmdview: the scrolling box (overflow: auto) at a place scrolled sideways by dx; false if
++    // there is none there, or it is at its end that way
++    bool scrollBoxAt(const QPoint &documentPos, const QPoint &viewportPos, int dx);
++    // qtmdview: the scrollbar of a scrolling box at a place (its index, or -1), and dragging its
++    // thumb by dx
++    int scrollbarAt(const QPoint &documentPos) const;
++    // qtmdview: how many layouts there have been; places measured before the last are stale
++    int layoutGeneration() const;
++    // qtmdview: where the selection starts (or ends, atEnd), as the value of an attribute of the
++    // nearest element around it that has one, and the number of characters from that element's
++    // start to there; offset -1 without a selection or such an element
++    struct SelectionAnchor
++    {
++        QString value;
++        int offset = -1;
++    };
++    SelectionAnchor selectionAnchor(const QString &attribute, bool atEnd) const;
++    bool dragScrollbar(int index, qreal dx);
+ 
+     enum class MediaType
+     {
+--- a/qlitehtml/container_qpainter_p.h
++++ b/qlitehtml/container_qpainter_p.h
+@@ -16,6 +16,7 @@
+ #include <QPixmap>
+ #include <QPoint>
+ #include <QRect>
++#include <QSet>
+ #include <QString>
+ #include <QVector>
+ 
+@@ -188,6 +189,20 @@
+     QObject m_animationContext;
+     Selection m_selection;
+     DocumentContainer::DataCallback m_dataCallback;
++    // qtmdview: the style sheets the document has imported, each once: one that imports itself,
++    // or two that import each other, would otherwise be read and parsed until the stack ends
++    QSet<QUrl> m_importedCss;
++
++    // qtmdview: boxes that scroll (overflow: auto, as code blocks have it). litehtml keeps their
++    // scroll position; drawing them needs their contents clipped (set_clip), and a scrollbar to
++    // show there is more. The boxes are found once for each layout.
++    QPainter *m_painter = nullptr;  // while drawing, for set_clip()
++    int m_clipDepth = 0;
++    int m_layoutGeneration = 0;  // counts layouts: what was measured before one is stale
++    std::vector<std::weak_ptr<litehtml::render_item>> m_scrollers;
++    void findScrollers();
++    void drawScrollbars(QPainter *painter, const QRect &clip, const QPoint &offset) const;
++    bool scrollbar(size_t index, QRectF *track, QRectF *thumb) const;
+     DocumentContainer::CursorCallback m_cursorCallback;
+     DocumentContainer::LinkCallback m_linkCallback;
+     DocumentContainer::PaletteCallback m_paletteCallback;
+--- a/qlitehtml/container_qpainter.cpp
++++ b/qlitehtml/container_qpainter.cpp
+@@ -4,6 +4,8 @@
+ #include "container_qpainter.h"
+ #include "container_qpainter_p.h"
+ 
++#include <litehtml/render_item.h>
++
+ #if QT_CONFIG(clipboard)
+ #include <QClipboard>
+ #endif
+@@ -215,8 +217,10 @@
+     // Do not continue down elements that do not cover the position. Exceptions:
+     // - elements with 0 size (includes anchors and other weird elements)
+     // - html and body, which for some reason have size == viewport size
++    // - qtmdview: inline elements, whose placement is their first line's box only: the <code> of a
++    //   code block over several lines; a press below its first line selected the whole block
+     if (!placement.size().isEmpty() && element->tag() != litehtml::string_id::_html_
+-        && element->tag() != litehtml::string_id::_body_ && !placement.contains(pos)) {
++        && element->tag() != litehtml::string_id::_body_ && !element->is_inline() && !placement.contains(pos)) {
+         return false /*continue iterating*/;
+     }
+     // qDebug() << qPrintable(QString(level * 2, ' ')) << element->dump_get_name() << placement << pos;
+@@ -252,6 +256,39 @@
+     return {};
+ }
+ 
++// qtmdview: the leaf (a word) under an element nearest to a place: on the nearest line first,
++// then along it. A word's box is as tall as its letters, not its line: a press between two lines,
++// or past a line's end, found no word, and the whole paragraph or code block got selected.
++static litehtml::element::ptr nearest_leaf(const litehtml::element::ptr &element, const QPoint &pos)
++{
++    litehtml::element::ptr best;
++    qreal bestDy = 0;
++    qreal bestDx = 0;
++    std::vector<litehtml::element::ptr> pending{element};
++    while (!pending.empty()) {
++        const litehtml::element::ptr current = pending.back();
++        pending.pop_back();
++        if (!current->children().empty()) {
++            for (const auto &child : current->children())
++                pending.push_back(child);
++            continue;
++        }
++        std::string text;
++        current->get_text(text);
++        const QRectF box = toQRectF(current->get_placement());
++        if (text.empty() || box.isEmpty())
++            continue;
++        const qreal dy = pos.y() < box.top() ? box.top() - pos.y() : std::max<qreal>(0, pos.y() - box.bottom());
++        const qreal dx = pos.x() < box.left() ? box.left() - pos.x() : std::max<qreal>(0, pos.x() - box.right());
++        if (!best || dy < bestDy || (dy == bestDy && dx < bestDx)) {
++            best = current;
++            bestDy = dy;
++            bestDx = dx;
++        }
++    }
++    return best;
++}
++
+ static Selection::Element selection_element_at_point(const litehtml::element::ptr &element,
+                                                      const QPoint &pos,
+                                                      const QPoint &viewportPos,
+@@ -261,7 +298,12 @@
+     deepest_child_at_point(element,
+                            pos,
+                            viewportPos,
+-                           [mode, &result, &pos](const litehtml::element::ptr &element) {
++                           [mode, &result, &pos](const litehtml::element::ptr &found) {
++                               litehtml::element::ptr element = found;
++                               if (!element->children().empty()) {
++                                   if (const litehtml::element::ptr leaf = nearest_leaf(element, pos))
++                                       element = leaf;
++                               }
+                                const QRectF placement = toQRectF(element->get_placement());
+                                std::string text;
+                                element->get_text(text);
+@@ -439,7 +481,13 @@
+                 text += textStr.left(element.index);
+                 rect.setRight(rect.left() + element.x);
+             }
+-            selection.append(rect);
++            // qtmdview: whitespace that litehtml collapsed (a line break of the source and the
++            // spaces after it, drawn as one space) is not drawn, and its box is its paragraph's
++            // corner: its text is selected, but no mark is drawn there for it
++            const auto render = element.element->get_render_item();
++            const litehtml::position box = element.element->get_placement();
++            if (!(render && render->skip()) && box.width > 0 && box.height > 0)
++                selection.append(rect);
+         }
+     };
+ 
+@@ -802,8 +850,7 @@
+ 
+     int index = 0;
+     bool inBody = false;
+-    litehtml::element::ptr current = firstLeaf(m_document->root(), nullptr);
+-    while (current != m_document->root()) {
++    const auto add = [&](const litehtml::element::ptr &current) {
+         m_index.elementToIndex.insert({current, index});
+         if (!inBody)
+             inBody = isInBody(current);
+@@ -817,7 +864,26 @@
+                 index += str.size();
+             }
+         }
+-        current = nextLeaf(current, m_document->root());
++    };
++    // qtmdview: the leaves in the order nextLeaf() gives them, by one walk through the tree;
++    // nextLeaf() looks for each element among all its siblings, which for a body of thousands
++    // of blocks made this quadratic
++    using Range = std::pair<litehtml::elements_list::const_iterator, litehtml::elements_list::const_iterator>;
++    std::vector<Range> pending;
++    const litehtml::elements_list &top = m_document->root()->children();
++    pending.push_back({top.cbegin(), top.cend()});
++    while (!pending.empty()) {
++        Range &range = pending.back();
++        if (range.first == range.second) {
++            pending.pop_back();
++            continue;
++        }
++        const litehtml::element::ptr element = *range.first++;
++        const litehtml::elements_list &children = element->children();
++        if (children.empty())
++            add(element);
++        else
++            pending.push_back({children.cbegin(), children.cend()});
+     }
+ }
+ 
+@@ -1081,22 +1147,99 @@
+     const QString urlString = actualUrl.toString(QUrl::None);
+     const int lastSlash = urlString.lastIndexOf('/');
+     baseurl = urlString.left(lastSlash).toStdString();
++    const int maxImports = 64;
++    if (m_importedCss.contains(actualUrl) || m_importedCss.size() >= maxImports) {
++        text.clear();
++        return;
++    }
++    m_importedCss.insert(actualUrl);
+     text = QString::fromUtf8(m_dataCallback(actualUrl)).toStdString();
+ }
+ 
+ void DocumentContainerPrivate::set_clip(const litehtml::position &pos,
+                                         const litehtml::border_radiuses &bdr_radius)
+ {
+-    // TODO
+-    qWarning(log) << "set_clip not implemented";
+-    Q_UNUSED(pos)
++    // qtmdview: what a box clips (overflow other than visible) is drawn inside it; rounded
++    // corners are not followed
+     Q_UNUSED(bdr_radius)
++    if (!m_painter)
++        return;
++    m_painter->save();
++    m_painter->setClipRect(QRectF(pos.x, pos.y, pos.width, pos.height), Qt::IntersectClip);
++    ++m_clipDepth;
+ }
+ 
+ void DocumentContainerPrivate::del_clip()
+ {
+-    // TODO
+-    qWarning(log) << "del_clip not implemented";
++    // litehtml does not always pair these (an inline box with overflow): never more restored
++    // than was saved
++    if (m_painter && m_clipDepth > 0) {
++        --m_clipDepth;
++        m_painter->restore();
++    }
++}
++
++void DocumentContainerPrivate::findScrollers()
++{
++    m_scrollers.clear();
++    if (!m_document || !m_document->root_render())
++        return;
++    std::vector<std::shared_ptr<litehtml::render_item>> pending{m_document->root_render()};
++    while (!pending.empty()) {
++        const std::shared_ptr<litehtml::render_item> item = pending.back();
++        pending.pop_back();
++        if (item->get_scroll_view())
++            m_scrollers.push_back(item);
++        for (const auto &child : item->children())
++            pending.push_back(child);
++    }
++}
++
++bool DocumentContainerPrivate::scrollbar(size_t index, QRectF *track, QRectF *thumb) const
++{
++    // a thin bar in the box's bottom padding, its thumb as wide as the part shown (document
++    // coordinates); false if the box has nothing more to show
++    const int thickness = 4;
++    const std::shared_ptr<litehtml::render_item> item = index < m_scrollers.size() ? m_scrollers[index].lock() : nullptr;
++    if (!item || !item->get_scroll_view())
++        return false;
++    const litehtml::scroll_view &view = *item->get_scroll_view();
++    const litehtml::pixel_t max = view.get_max_h_scroll();
++    if (max <= 0)
++        return false;
++    const litehtml::position box = item->get_placement();
++    const qreal width = box.width;
++    const qreal y = box.y + box.height + item->padding_bottom() / 2.0 - thickness / 2.0;
++    *track = QRectF(box.x, y, width, thickness);
++    const qreal thumbWidth = std::max<qreal>(24, width * width / (width + max));
++    *thumb = QRectF(box.x + (width - thumbWidth) * view.get_left() / max, y, thumbWidth, thickness);
++    return true;
++}
++
++void DocumentContainerPrivate::drawScrollbars(QPainter *painter, const QRect &clip, const QPoint &offset) const
++{
++    // none on paper, which does not scroll
++    if (mediaType == litehtml::media_type_print)
++        return;
++    for (size_t i = 0; i < m_scrollers.size(); ++i) {
++        QRectF track;
++        QRectF thumb;
++        if (!scrollbar(i, &track, &thumb))
++            continue;
++        track.translate(offset);
++        thumb.translate(offset);
++        if (!track.intersects(clip))
++            continue;
++        const qreal thickness = track.height();
++        QColor color = m_paletteCallback ? m_paletteCallback().color(QPalette::Text) : QColor(Qt::gray);
++        color.setAlpha(80);
++        painter->save();
++        painter->setRenderHint(QPainter::Antialiasing, true);
++        painter->setPen(Qt::NoPen);
++        painter->setBrush(color);
++        painter->drawRoundedRect(thumb, thickness / 2.0, thickness / 2.0);
++        painter->restore();
++    }
+ }
+ 
+ void DocumentContainerPrivate::get_viewport(litehtml::position &viewport) const
+@@ -1152,6 +1295,7 @@
+     d->m_pixmaps.clear();
+     d->m_animations.clear();
+     d->clearSelection();
++    d->m_importedCss.clear();
+     d->m_document = litehtml::document::createFromString(data.constData(),
+                                                          d.get(),
+                                                          context->d->masterCss.toUtf8().constData());
+@@ -1181,6 +1325,8 @@
+     if (!d->m_document)
+         return;
+     d->m_document->render(width);
++    ++d->m_layoutGeneration;
++    d->findScrollers();
+     d->updateSelection();
+ }
+ 
+@@ -1189,7 +1335,111 @@
+     d->drawSelection(painter, clip);
+     const QPoint pos = -d->m_scrollPosition;
+     const litehtml::position clipRect(clip.x(), clip.y(), clip.width(), clip.height());
++    d->m_painter = painter;
++    d->m_clipDepth = 0;
+     d->m_document->draw(reinterpret_cast<litehtml::uint_ptr>(painter), pos.x(), pos.y(), &clipRect);
++    while (d->m_clipDepth > 0) {
++        --d->m_clipDepth;
++        painter->restore();
++    }
++    d->m_painter = nullptr;
++    d->drawScrollbars(painter, clip, pos);
++}
++
++DocumentContainer::SelectionAnchor DocumentContainer::selectionAnchor(const QString &attribute, bool atEnd) const
++{
++    SelectionAnchor anchor;
++    const Selection &selection = d->m_selection;
++    if (!selection.startElem.element || !selection.endElem.element || selection.text.isEmpty())
++        return anchor;
++    const auto ends = getStartAndEnd(selection.startElem, selection.endElem);
++    const Selection::Element &point = atEnd ? ends.second : ends.first;
++    const litehtml::element::ptr leaf = point.element;
++    if (!leaf || !leaf->children().empty())
++        return anchor;  // a whole element: no character in it to point at
++    std::string leafText;
++    leaf->get_text(leafText);
++    const int index = point.index >= 0 ? point.index : (atEnd ? int(QString::fromStdString(leafText).size()) : 0);
++
++    const std::string name = attribute.toStdString();
++    litehtml::element::ptr holder;
++    for (litehtml::element::ptr e = leaf->parent(); e; e = e->parent()) {
++        if (e->get_attr(name.c_str())) {
++            holder = e;
++            break;
++        }
++    }
++    if (!holder)
++        return anchor;
++    // the characters of the leaves before it in the holder, in their order
++    int before = 0;
++    std::vector<litehtml::element::ptr> pending{holder};
++    while (!pending.empty()) {
++        const litehtml::element::ptr e = pending.back();
++        pending.pop_back();
++        if (e == leaf)
++            break;
++        const litehtml::elements_list &children = e->children();
++        if (children.empty()) {
++            std::string text;
++            e->get_text(text);
++            before += int(QString::fromStdString(text).size());
++            continue;
++        }
++        for (auto it = children.crbegin(); it != children.crend(); ++it)
++            pending.push_back(*it);
++    }
++    anchor.value = QString::fromUtf8(holder->get_attr(name.c_str()));
++    anchor.offset = before + index;
++    return anchor;
++}
++
++int DocumentContainer::layoutGeneration() const
++{
++    return d->m_layoutGeneration;
++}
++
++int DocumentContainer::scrollbarAt(const QPoint &documentPos) const
++{
++    // a little taller than drawn, to be caught by the mouse
++    for (size_t i = 0; i < d->m_scrollers.size(); ++i) {
++        QRectF track;
++        QRectF thumb;
++        if (d->scrollbar(i, &track, &thumb) && track.adjusted(0, -4, 0, 4).contains(documentPos))
++            return int(i);
++    }
++    return -1;
++}
++
++bool DocumentContainer::dragScrollbar(int index, qreal dx)
++{
++    // the thumb follows the mouse: the box scrolls as much more as its contents are wider
++    QRectF track;
++    QRectF thumb;
++    if (index < 0 || !d->scrollbar(size_t(index), &track, &thumb) || track.width() <= thumb.width())
++        return false;
++    const std::shared_ptr<litehtml::render_item> item = d->m_scrollers[size_t(index)].lock();
++    litehtml::scroll_view &view = *item->get_scroll_view();
++    const qreal scale = view.get_max_h_scroll() / (track.width() - thumb.width());
++    if (view.h_scroll(litehtml::pixel_t(dx * scale)) == 0)
++        return false;
++    d->clearSelection();
++    return true;
++}
++
++bool DocumentContainer::scrollBoxAt(const QPoint &documentPos, const QPoint &viewportPos, int dx)
++{
++    if (!d->m_document || dx == 0)
++        return false;
++    const auto values = d->m_document->on_scroll(dx, 0, documentPos.x(), documentPos.y(), viewportPos.x(),
++                                                 viewportPos.y());
++    for (const litehtml::scroll_values &value : values) {
++        if (value.dx != 0) {
++            d->clearSelection();  // its rectangles were where the text was
++            return true;
++        }
++    }
++    return false;
+ }
+ 
+ int DocumentContainer::documentWidth() const
+@@ -1226,6 +1476,43 @@
+     return 0;
+ }
+ 
++QHash<QString, int> DocumentContainer::anchorYs(const QStringList &ids) const
++{
++    QHash<QString, int> found;
++    if (!d->m_document || ids.isEmpty())
++        return found;
++    // litehtml may have the ids in lower case (see anchorY())
++    std::unordered_map<std::string, QString> wanted;
++    for (const QString &id : ids) {
++        wanted.emplace(id.toStdString(), id);
++        wanted.emplace(id.toLower().toStdString(), id);
++    }
++    std::queue<litehtml::element::ptr> pending;
++    pending.push(d->m_document->root());
++    while (!pending.empty() && found.size() < ids.size()) {
++        const litehtml::element::ptr element = pending.front();
++        pending.pop();
++        const auto it = wanted.find(_s(element->id()));
++        if (it != wanted.end() && !found.contains(it->second)) {
++            // the top of its border box: where a page may end without cutting its padding
++            int y = 0;
++            for (litehtml::element::ptr e = element; e; e = e->parent()) {
++                if (e->get_placement().y > 0) {
++                    litehtml::pixel_t top = e->get_placement().y;
++                    if (const auto render = e->get_render_item())
++                        top -= render->padding_top() + render->border_top();
++                    y = qRound(top);
++                    break;
++                }
++            }
++            found.insert(it->second, y);
++        }
++        for (const auto &child : element->children())
++            pending.push(child);
++    }
++    return found;
++}
++
+ static litehtml::media_type fromQt(const DocumentContainer::MediaType mt)
+ {
+     using MT = DocumentContainer::MediaType;
+--- a/qlitehtml/qlitehtmlwidget.h
++++ b/qlitehtml/qlitehtmlwidget.h
+@@ -4,6 +4,7 @@
+ #pragma once
+ 
+ #include "qlitehtml_global.h"
++#include "container_qpainter.h"
+ 
+ #include <QAbstractScrollArea>
+ #include <QTextDocument>
+@@ -45,6 +46,21 @@
+     void setAntialias(bool on);
+ 
+     void scrollToAnchor(const QString &name);
++    // qtmdview: where the elements with these ids start, in document coordinates (as the
++    // vertical scroll bar's value), found in one walk through the document; an id not found is
++    // left out
++    QHash<QString, int> anchorYs(const QStringList &ids) const;
++    // qtmdview: the scrolling box (a code block) at a place in the viewport scrolled sideways by
++    // dx; false if there is none there, or it is at its end that way
++    bool scrollBoxAt(const QPoint &pos, int dx);
++    // qtmdview: the scrollbar of a scrolling box at a place in the viewport (an index, or -1), and
++    // dragging its thumb by dx pixels of the viewport
++    int scrollbarAt(const QPoint &pos) const;
++    // qtmdview: how many times the document has been laid out (a new text, width, zoom...)
++    int layoutGeneration() const;
++    // qtmdview: see DocumentContainer::selectionAnchor()
++    DocumentContainer::SelectionAnchor selectionAnchor(const QString &attribute, bool atEnd) const;
++    bool dragScrollbar(int index, int dx);
+ 
+     using ResourceHandler = std::function<QByteArray(QUrl)>;
+     void setResourceHandler(const ResourceHandler &handler);
+--- a/qlitehtml/qlitehtmlwidget.cpp
++++ b/qlitehtml/qlitehtmlwidget.cpp
+@@ -565,6 +565,48 @@
+         verticalScrollBar()->setValue(std::min(y, verticalScrollBar()->maximum()));
+ }
+ 
++QHash<QString, int> QLiteHtmlWidget::anchorYs(const QStringList &ids) const
++{
++    return d->documentContainer.anchorYs(ids);
++}
++
++bool QLiteHtmlWidget::scrollBoxAt(const QPoint &pos, int dx)
++{
++    QPoint viewportPos;
++    QPoint documentPos;
++    htmlPos(pos, &viewportPos, &documentPos);
++    if (!d->documentContainer.scrollBoxAt(documentPos, viewportPos, dx))
++        return false;
++    viewport()->update();
++    return true;
++}
++
++DocumentContainer::SelectionAnchor QLiteHtmlWidget::selectionAnchor(const QString &attribute, bool atEnd) const
++{
++    return d->documentContainer.selectionAnchor(attribute, atEnd);
++}
++
++int QLiteHtmlWidget::layoutGeneration() const
++{
++    return d->documentContainer.layoutGeneration();
++}
++
++int QLiteHtmlWidget::scrollbarAt(const QPoint &pos) const
++{
++    QPoint viewportPos;
++    QPoint documentPos;
++    htmlPos(pos, &viewportPos, &documentPos);
++    return d->documentContainer.scrollbarAt(documentPos);
++}
++
++bool QLiteHtmlWidget::dragScrollbar(int index, int dx)
++{
++    if (!d->documentContainer.dragScrollbar(index, dx / d->zoomFactor))
++        return false;
++    viewport()->update();
++    return true;
++}
++
+ void QLiteHtmlWidget::setResourceHandler(const QLiteHtmlWidget::ResourceHandler &handler)
+ {
+     d->documentContainer.setDataCallback(handler);

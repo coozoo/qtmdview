@@ -1,0 +1,7 @@
+<RCC>
+    <qresource prefix="/">
+        <file>css/markdown.css</file>
+        <file alias="images/qtmdview.png">../images/qtmdview.png</file>
+        <file alias="images/flag-ukraine.png">../images/flag-ukraine.png</file>
+    </qresource>
+</RCC>

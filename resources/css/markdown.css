@@ -1,0 +1,190 @@
+/* How a document looks, close to GitHub's. The @name@ marks are colours of the system's palette,
+   filled in by DocumentView::styleSheet(), so light and dark themes are followed. */
+
+html, body {
+    background-color: @base@;
+    color: @text@;
+}
+
+body {
+    margin: 0;
+    padding: 0;
+}
+
+.markdown-body {
+    font-family: @fontfamily@;
+    font-size: @fontsize@px;
+    line-height: 1.5;
+    padding: 24px 32px 48px 32px;
+    max-width: @maxwidth@;
+    margin-left: auto;
+    margin-right: auto;
+}
+
+p, blockquote, ul, ol, dl, table, pre, details, .admonition, .code-block {
+    margin-top: 0;
+    margin-bottom: 16px;
+}
+
+h1, h2, h3, h4, h5, h6 {
+    margin-top: 24px;
+    margin-bottom: 16px;
+    font-weight: bold;
+    line-height: 1.25;
+}
+h1 { font-size: 2em; padding-bottom: 0.3em; border-bottom: 1px solid @border@; }
+h2 { font-size: 1.5em; padding-bottom: 0.3em; border-bottom: 1px solid @border@; }
+h3 { font-size: 1.25em; }
+h4 { font-size: 1em; }
+h5 { font-size: 0.875em; }
+h6 { font-size: 0.85em; color: @muted@; }
+
+a { color: @link@; text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+hr {
+    height: 0;
+    margin: 24px 0;
+    border: 0;
+    border-top: 2px solid @border@;
+}
+
+blockquote {
+    margin-left: 0;
+    margin-right: 0;
+    padding: 0 1em;
+    color: @muted@;
+    border-left: 4px solid @border@;
+}
+
+ul, ol { padding-left: 2em; }
+li + li { margin-top: 0.25em; }
+li > p { margin-top: 16px; }
+li.task { list-style-type: none; }
+.task-box { margin-left: -1.3em; }
+li.done { color: @muted@; }
+
+code, kbd, samp, tt, pre {
+    font-family: @monospace@;
+    font-size: 0.9em;
+}
+
+code {
+    padding: 0.15em 0.35em;
+    background-color: @codebg@;
+    border-radius: 4px;
+}
+
+pre {
+    padding: 12px 16px;
+    overflow: auto;
+    line-height: 1.45;
+    background-color: @codebg@;
+    border-radius: 6px;
+    white-space: pre;
+}
+
+/* A code block as GitHub has it: the language and a Copy link above the code, which scrolls
+   sideways in its box rather than wrapping (Shift+wheel, or sideways on a touchpad) */
+.code-block {
+    background-color: @codebg@;
+    border-radius: 6px;
+}
+.code-head {
+    padding: 6px 16px 0 16px;
+    font-size: 0.8em;
+    line-height: 1.6;
+    color: @muted@;
+    overflow: hidden;
+}
+.code-lang { float: left; font-family: @monospace@; }
+.code-copy { float: right; color: @muted@; }
+.code-block pre {
+    margin: 0;
+    padding-top: 8px;
+    background-color: transparent;
+    border-radius: 0;
+}
+
+pre code {
+    padding: 0;
+    background-color: transparent;
+    border-radius: 0;
+    font-size: 1em;
+}
+
+kbd {
+    padding: 0.1em 0.4em;
+    border: 1px solid @border@;
+    border-bottom-width: 2px;
+    border-radius: 4px;
+    background-color: @codebg@;
+}
+
+table {
+    font-family: inherit;
+    font-size: inherit;
+    border-collapse: collapse;
+    border-spacing: 0;
+}
+
+th, td {
+    padding: 6px 13px;
+    border: 1px solid @border@;
+}
+
+th {
+    font-weight: bold;
+    background-color: @codebg@;
+}
+
+tr:nth-child(2n) td { background-color: @altbg@; }
+
+img {
+    max-width: 100%;
+}
+
+mark {
+    background-color: @highlight@;
+    color: @highlightedtext@;
+}
+
+del { color: @muted@; }
+
+.front-matter {
+    color: @muted@;
+    border-left: 4px solid @border@;
+}
+
+.footnotes {
+    font-size: 0.85em;
+    color: @muted@;
+}
+.footnotes hr { margin: 32px 0 16px 0; }
+.footnote-ref { font-size: 0.75em; }
+.footnote-back { text-decoration: none; }
+
+.admonition {
+    padding: 8px 16px;
+    border-left: 4px solid @border@;
+}
+.admonition > p:last-child { margin-bottom: 0; }
+.admonition-title { font-weight: bold; margin-bottom: 4px; }
+.admonition-note { border-left-color: #1f6feb; }
+.admonition-note .admonition-title { color: #1f6feb; }
+.admonition-tip { border-left-color: #1a7f37; }
+.admonition-tip .admonition-title { color: #1a7f37; }
+.admonition-important { border-left-color: #8250df; }
+.admonition-important .admonition-title { color: #8250df; }
+.admonition-warning { border-left-color: #9a6700; }
+.admonition-warning .admonition-title { color: #9a6700; }
+.admonition-caution { border-left-color: #cf222e; }
+.admonition-caution .admonition-title { color: #cf222e; }
+
+/* on paper the page has margins of its own */
+@media print {
+    .markdown-body { padding: 0; max-width: none; }
+    /* paper does not scroll: long lines wrap; nothing to click */
+    pre { white-space: pre-wrap; }
+    .code-copy { display: none; }
+}

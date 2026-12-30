@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- a page with the Markdown mark (M and a down arrow) -->
+  <defs>
+    <linearGradient id="page" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#e8ecf2"/>
+    </linearGradient>
+  </defs>
+  <path d="M52 16h112l48 48v168a8 8 0 0 1-8 8H52a8 8 0 0 1-8-8V24a8 8 0 0 1 8-8z" fill="url(#page)" stroke="#5b6b80" stroke-width="6"/>
+  <path d="M164 16v40a8 8 0 0 0 8 8h40" fill="#d5dce6" stroke="#5b6b80" stroke-width="6" stroke-linejoin="round"/>
+  <rect x="24" y="104" width="208" height="112" rx="16" fill="#2b6cb0"/>
+  <path d="M52 188v-56h18l18 24 18-24h18v56h-18v-30l-18 22-18-22v30z" fill="#fff"/>
+  <path d="M164 132h20v30h18l-28 30-28-30h18z" fill="#fff"/>
+</svg>

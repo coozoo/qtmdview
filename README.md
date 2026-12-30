@@ -1,0 +1,108 @@
+# Qt Markdown View
+
+## Pre-story
+
+Today AI generates lot of complicated markdown files and often you need to read them. I've tried different readers and each of them has some problems, some not supported for long time. So I started my own with AI. 
+
+A Markdown viewer that is an editor when asked. A file opens **rendered**, to be read;
+<kbd>Ctrl</kbd>+<kbd>E</kbd> brings the source in beside it, with a live preview, and takes it away again.
+
+* Three views: **Rendered** (<kbd>Ctrl</kbd>+<kbd>1</kbd>), **Split** (<kbd>Ctrl</kbd>+<kbd>2</kbd>), **Source** (<kbd>Ctrl</kbd>+<kbd>3</kbd>)
+* Source and document scroll together by source line: the heading at the top of one is at the top of the other
+* Click or select something in the document and the source beside it goes there (selecting the same
+  text); <kbd>Ctrl</kbd>+<kbd>E</kbd> opens the source at the selection, or at what was being read
+* GitHub's tables, task lists, strikethrough, autolinks, footnotes and `> [!NOTE]` admonitions
+* Code blocks as GitHub has them: the language above, a Copy link, and long lines that scroll
+  sideways in the block (Shift+wheel or a touchpad) instead of running out of it; on paper they wrap
+* HTML written in the text that is not HTML (`<key>`, `List<String>`) is **shown as written**,
+  not swallowed. *View → HTML in the Text* switches to strict CommonMark, or to no HTML at all
+* Headings get GitHub's ids, in any script, so `[see](#Heading)` and links between files work
+* YAML front matter is shown as a block of its own, not as a heading and a rule
+* Reloads by itself when the file changes on disk, keeping the place
+* Safe with documents from anywhere: pictures are read only from regular local files (no devices,
+  no network paths); a link to anything but the web or another Markdown file opens only after
+  asking; `<script>`, `<iframe>`, `<base>` and the like are shown as written, also in exported HTML
+* Saves a file in its own encoding (UTF-8 or UTF-16, with or without a byte order mark), with
+  Linux line endings unless *File → Line Endings* says Windows. A file that is not UTF-8 opens
+  read-only rather than being saved with `�` in it
+* A table of contents beside the document (<kbd>Ctrl</kbd>+<kbd>T</kbd>): a click takes the view and the source to the heading
+* Export to HTML, and to PDF with the pictures, the headings as the PDF's bookmarks, page numbers,
+  and pages that end between paragraphs, not through them (also `qtmdview --pdf out.pdf file.md`)
+* Line numbers beside the source, as in any editor (*View → Line Numbers*)
+* Find in the document or in the source; a status bar with the line, the column and the counts
+* The system's colors, or light or dark ones, and any Qt style (*Edit → Preferences*);
+  English and Ukrainian. A plain window with the system's title bar
+
+Drawn by [litehtml](https://github.com/litehtml/litehtml), a small HTML/CSS engine: no web
+browser inside, and the program is a few megabytes.
+
+## Support Ukraine
+
+🇺🇦 Ukraine is fighting for its independence against an empire: russia's full-scale invasion, begun
+in 2022. If this program is useful to you, please consider helping Ukraine's defenders through
+[Come Back Alive](https://savelife.in.ua/en/donate-en/#donate-army-card-once), one of the
+largest and most trusted foundations supporting them.
+
+The program links to this section rather than to a fund directly: a link inside a binary can
+be swapped for a fake one by whoever repackages it, while this page is public and its history
+can be checked.
+
+## Building
+
+Qt 6.2 or later (Widgets, and Linguist's `lrelease` for the translations) and a C++17 compiler.
+Nothing else: the parser and the HTML engine are in `3rdparty/` and built in.
+
+```sh
+qmake6 && make -j$(nproc)
+./qtmdview README.md
+```
+
+Tests: `qmake6 CONFIG+=tests && make check`.
+
+Releases are built by GitHub Actions (`.github/workflows/build_all.yml`), as for
+[qtjsondiff](https://github.com/coozoo/qtjsondiff) and
+[trackrideviz](https://github.com/coozoo/trackrideviz): a push to `main` makes a release with an
+AppImage and a .deb, a macOS .dmg and .zip, and a Windows zip and installer; other branches keep
+them as workflow artifacts. `[skip ci]`, `[build linux]`, `[build win]`, `[build mac]` in the
+commit message choose what is built. `qtmdview.spec` builds an RPM from the `main` branch.
+
+## Why another one
+
+What the others got wrong, and how this one avoids it:
+
+| Seen in | Problem | Here |
+| --- | --- | --- |
+| [CuteMarkEd](https://github.com/cloose/CuteMarkEd) | Built on QtWebKit, which Qt dropped; Dead since 2016 | Qt and nothing else; everything else is in the tree. CI builds all three systems on every push |
+| Ghostwriter | no read-only view panels are not resizable | Unknown tags shown; the rendered view is the default |
+| Okular | Tables drawn by QTextDocument, which knows little CSS | litehtml lays tables out as a browser does |
+| Apostrophe and others | GTK with client-side decorations | Qt Widgets, the system's window frame |
+
+### Parser: md4c, not md4qt
+
+[md4qt](https://invent.kde.org/libraries/md4qt) (KDE, MIT) builds a tree with the source
+position of every item, which would make jumping between source and view exact. It is about 15
+times slower than cmark-gfm by its own benchmark (md4c is about as fast as cmark), its recent
+bugs were in lists inside quotes, and it needs Qt 6 with CMake. [md4c](https://github.com/mity/md4c)
+is one C file, CommonMark 0.31 with GitHub's extensions, and has been parsing for Qt itself
+(`QTextDocument::setMarkdown`) for years. The renderer (`src/markdownrenderer.cpp`) is the only
+code that knows the parser, so a change stays possible.
+
+Source positions are still to be had from md4c: the text it hands over points into the source
+buffer, so each block's first line is known. The view's blocks carry ids for them, which is how a
+selection in the view is found in the source and how the two scroll together, line for line.
+
+## To do
+
+* Pictures from the web (fetched in the background, drawn when they arrive)
+* Colors for code blocks by language
+* Maths (`$...$`)
+
+## Translations
+
+`translations/*.ts`, built into the program. After changing texts in the code:
+`lupdate -no-obsolete -locations none qtmdview.pro`, then translate the new ones in Qt Linguist.
+
+## License
+
+GPL 3 (see `LICENSE`). Built in from `3rdparty/` (see `3rdparty/README.md`):
+md4c (MIT), litehtml (BSD-3-Clause), gumbo (Apache 2.0), qlitehtml (GPL 3 with the Qt exception).

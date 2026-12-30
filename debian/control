@@ -1,0 +1,15 @@
+Source: qtmdview
+Section: text
+Priority: optional
+Maintainer: Yuriy Kuzin <yuriykuzin@yahoo.com>
+Build-Depends: debhelper (>= 9), qt6-base-dev, qt6-tools-dev, qt6-tools-dev-tools, qt6-l10n-tools, libgl1-mesa-dev
+Standards-Version: 3.9.8
+Homepage: https://github.com/coozoo/qtmdview
+
+Package: qtmdview
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, libqt6core6, libqt6gui6, libqt6widgets6
+Description: Markdown viewer that is an editor when asked
+ Opens Markdown documents rendered, to be read; Ctrl+E shows the source beside
+ them, with a live preview. Tables, task lists, footnotes and admonitions as
+ GitHub has them, drawn by litehtml (built in): no web browser inside.
