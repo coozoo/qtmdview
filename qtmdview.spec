@@ -20,13 +20,9 @@ Provides: bundled(md4c) = 0.6.0
 Provides: bundled(litehtml)
 Provides: bundled(gumbo-parser)
 
-%if 0%{?fedora} || 0%{?rhel_version} || 0%{?centos_version}
-BuildRequires: qt6-qtbase-devel >= 6.2
-BuildRequires: qt6-linguist >= 6.2
-BuildRequires: gcc-c++
-BuildRequires: desktop-file-utils
-Requires:      desktop-file-utils
-%endif
+# openSUSE and Mageia by their macros; anything else (Fedora, RHEL, CentOS, openEuler) takes
+# Fedora's packages: RHEL's own macro is %rhel, the %rhel_version that was tested here is
+# openSUSE's build service's, so on RHEL nothing was built and the package came out empty
 %if 0%{?suse_version} || 0%{?sle_version}
 Group:          Productivity/Text/Utilities
 BuildRequires:  pkgconfig(Qt6Widgets)
@@ -35,11 +31,18 @@ BuildRequires:  qt6-base-devel
 BuildRequires:  update-desktop-files
 Requires(post): update-desktop-files
 Requires(postun): update-desktop-files
-%endif
+%else
 %if 0%{?mageia} || 0%{?mdkversion}
 BuildRequires: qtbase6-common-devel >= 6.2
 BuildRequires: lib64qt6base6-devel >= 6.2
 BuildRequires: qttools6 >= 6.2
+%else
+BuildRequires: qt6-qtbase-devel >= 6.2
+BuildRequires: qt6-linguist >= 6.2
+BuildRequires: gcc-c++
+BuildRequires: desktop-file-utils
+Requires:      desktop-file-utils
+%endif
 %endif
 
 %description
@@ -53,25 +56,22 @@ admonitions as GitHub has them, drawn by litehtml (built in): no web browser ins
 %setup -q -n %{reponame}-main
 
 %build
-%if 0%{?fedora} || 0%{?rhel_version} || 0%{?centos_version} || 0%{?mageia}
-    qmake6
-    %make_build
-%endif
-%if 0%{?suse_version} || 0%{?sle_version} || 0%{?mdkversion}
+%if 0%{?suse_version} || 0%{?sle_version}
     %qmake6
-    %make_build
+%else
+    qmake6
 %endif
+%make_build
 
 %install
-%if 0%{?fedora} || 0%{?rhel_version} || 0%{?centos_version} || 0%{?mageia} || 0%{?mdkversion}
+%if 0%{?suse_version} || 0%{?sle_version}
+    %qmake6_install
+    %suse_update_desktop_file -r qtmdview Office Viewer
+%else
     make INSTALL_ROOT=%{buildroot} install
     desktop-file-install \
         --dir=%{buildroot}%{_datadir}/applications \
         %{buildroot}%{_datadir}/applications/qtmdview.desktop
-%endif
-%if 0%{?suse_version} || 0%{?sle_version}
-    %qmake6_install
-    %suse_update_desktop_file -r qtmdview Office Viewer
 %endif
 
 %post
