@@ -1,3 +1,8 @@
+// QString, then QBitArray, before anything else: otherwise GCC 16 warns of QChar and QBitArray
+// inside Qt's own headers (QTest alone sets it off)
+#include <QString>
+#include <QBitArray>
+
 #include "markdownrenderer.h"
 #include "textfile.h"
 

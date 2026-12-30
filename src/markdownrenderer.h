@@ -1,10 +1,11 @@
 #pragma once
 
+// QString before QByteArray: the other way round, GCC 16 warns of QChar inside Qt's headers
+#include <QString>
 #include <QByteArray>
 #include <QHash>
 #include <QList>
 #include <QStringList>
-#include <QString>
 
 // Markdown to HTML, with md4c as the parser. QtCore alone: the tests use it without a display.
 //

@@ -229,12 +229,12 @@ void MainWindow::createActions()
                QKeySequence::SaveAs, this, &MainWindow::saveAs);
     // saved with Linux's line ends, whatever the file had, unless Windows' are chosen here
     QMenu *lineEnds = file->addMenu(tr("Line &Endings"));
-    auto *lineEndGroup = new QActionGroup(this);
+    m_lineEndGroup = new QActionGroup(this);
     m_lfAction = lineEnds->addAction(tr("&Linux (LF)"), this, [this] { setCrlf(false); });
     m_crlfAction = lineEnds->addAction(tr("&Windows (CR LF)"), this, [this] { setCrlf(true); });
     for (QAction *action : {m_lfAction, m_crlfAction}) {
         action->setCheckable(true);
-        lineEndGroup->addAction(action);
+        m_lineEndGroup->addAction(action);
     }
     m_lfAction->setChecked(true);
     file->addSeparator();
@@ -271,7 +271,7 @@ void MainWindow::createActions()
 
     // ---------------------------------------------------------------- View
     QMenu *view = menuBar()->addMenu(tr("&View"));
-    auto *modes = new QActionGroup(this);
+    m_modeGroup = new QActionGroup(this);
     m_renderedAction = menuAction(view, tr("&Rendered"), QKeySequence(Qt::CTRL | Qt::Key_1), this,
                                   [this] { setMode(Mode::Rendered); });
     m_splitAction = menuAction(view, tr("S&plit"), QKeySequence(Qt::CTRL | Qt::Key_2), this,
@@ -280,7 +280,7 @@ void MainWindow::createActions()
                                 [this] { setMode(Mode::Source); });
     for (QAction *action : {m_renderedAction, m_splitAction, m_sourceAction}) {
         action->setCheckable(true);
-        modes->addAction(action);
+        m_modeGroup->addAction(action);
     }
     m_renderedAction->setToolTip(tr("The document alone, to read (Ctrl+1)"));
     m_splitAction->setToolTip(tr("Source and document side by side (Ctrl+2)"));

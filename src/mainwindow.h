@@ -138,10 +138,12 @@ private:
     QAction *m_renderedAction = nullptr;
     QAction *m_splitAction = nullptr;
     QAction *m_sourceAction = nullptr;
+    QActionGroup *m_modeGroup = nullptr;
     QActionGroup *m_rawHtmlGroup = nullptr;
     QAction *m_limitWidthAction = nullptr;
     QAction *m_lineNumbersAction = nullptr;
     QAction *m_openRenderedAction = nullptr;
+    QActionGroup *m_lineEndGroup = nullptr;
     QAction *m_lfAction = nullptr;
     QAction *m_crlfAction = nullptr;
 
