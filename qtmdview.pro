@@ -11,6 +11,9 @@ TEMPLATE = app
 TRANSLATIONS = ./translations/$${TARGET}_en_US.ts ./translations/$${TARGET}_uk_UA.ts
 
 CONFIG += c++17
+
+# Qt's own headers trip this warning of GCC 16; nothing of ours to fix
+*-g++*: QMAKE_CXXFLAGS_WARN_ON += -Wno-sfinae-incomplete
 # the translations are built and go into the program (as :/i18n), so no file is to be found
 CONFIG += lrelease embed_translations
 # No QT_NO_DEBUG_OUTPUT, as the other programs have: with it qlitehtml's qDebug(log) does not

@@ -1,8 +1,7 @@
 #pragma once
 
-// QString before QByteArray: the other way round, GCC 16 warns of QChar inside Qt's headers
-#include <QString>
 #include <QByteArray>
+#include <QString>
 #include <QStringConverter>
 
 // A text file's bytes and its text, both ways, keeping what kind of file it is: saved, it comes
