@@ -1,5 +1,9 @@
 # Qt Markdown View
 
+[![Release_Version](https://github.com/coozoo/qtmdview/actions/workflows/build_all.yml/badge.svg)](https://github.com/coozoo/qtmdview/actions/workflows/build_all.yml)
+[![Tests](https://github.com/coozoo/qtmdview/actions/workflows/tests.yml/badge.svg)](https://github.com/coozoo/qtmdview/actions/workflows/tests.yml)
+[![Copr build status](https://copr.fedorainfracloud.org/coprs/yura/qtmdview/package/qtmdview/status_image/last_build.png)](https://copr.fedorainfracloud.org/coprs/yura/qtmdview/package/qtmdview/)
+
 ## Pre-story
 
 Today AI generates lot of complicated markdown files and often you need to read them. I've tried different readers and each of them has some problems, some not supported for long time. So I started my own with AI. 
@@ -35,6 +39,33 @@ A Markdown viewer that is an editor when asked. A file opens **rendered**, to be
 
 Drawn by [litehtml](https://github.com/litehtml/litehtml), a small HTML/CSS engine: no web
 browser inside, and the program is a few megabytes.
+
+## Installation
+
+Packages for Linux (AppImage, .deb), Windows (installer or zip) and macOS are on the
+[releases page](https://github.com/coozoo/qtmdview/releases).
+
+Fedora, from [Copr](https://copr.fedorainfracloud.org/coprs/yura/qtmdview/):
+
+```bash
+sudo dnf copr enable yura/qtmdview
+sudo dnf install qtmdview
+```
+
+Ubuntu, from the [PPA](https://launchpad.net/~coozoo/+archive/ubuntu/qtmdview):
+
+```bash
+sudo add-apt-repository ppa:coozoo/qtmdview
+sudo apt install qtmdview
+```
+
+On macOS the downloaded app has to be allowed to run first:
+
+```bash
+# adjust the location to where the app is
+xattr -dr com.apple.quarantine /Applications/qtmdview.app
+codesign --force --deep --sign - /Applications/qtmdview.app
+```
 
 ## Support Ukraine
 

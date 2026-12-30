@@ -21,8 +21,9 @@ permissions:
 #   * [build linux] [build win] [build mac] [build mac dmg] [build mac zip]
 #     in the commit message (or PR title/body) limit the non-main build to those targets
 #
-# No Launchpad upload yet: once ppa:coozoo/qtmdview exists, the "Set up GPG" .. "Upload package
-# to Launchpad PPA" steps of qtjsondiff's build_all.yml go in before "build on linux"
+# main uploads the source package to ppa:coozoo/qtmdview, signed with the
+# LAUNCHPAD_GPG_KEY / LAUNCHPAD_GPG_KEY_ID / LAUNCHPAD_SSH_KEY secrets.
+# Copr (yura/qtmdview) builds from qtmdview.spec by itself, on GitHub's webhook: nothing here.
 
 jobs:
   check-skip:
@@ -170,13 +171,37 @@ jobs:
           mkdir -p ~/apt-cache/partial
           echo "Dir::Cache::Archives \"$HOME/apt-cache\";" | sudo tee /etc/apt/apt.conf.d/99downloads-kept
           sudo apt-get update -qq
-          sudo apt-get -y install debhelper devscripts fakeroot zsync qt6-base-dev qt6-tools-dev qt6-tools-dev-tools qt6-l10n-tools qt6-qpa-plugins libgl1-mesa-dev libfuse2 qt6-image-formats-plugins xvfb
+          sudo apt-get -y install debhelper dput devscripts fakeroot zsync qt6-base-dev qt6-tools-dev qt6-tools-dev-tools qt6-l10n-tools qt6-qpa-plugins libgl1-mesa-dev libfuse2 qt6-image-formats-plugins xvfb
           # versions no longer on the mirror go; the rest readable for the cache to be saved
           sudo apt-get autoclean -qq
           sudo chown -R "$(id -u):$(id -g)" ~/apt-cache
       - name: Update changelog
         if: matrix.config.os == 'ubuntu-22.04' && (github.ref == 'refs/heads/main' || needs.create_release.outputs.build_lin == '1')
         run: bash debian/update-changelog.sh
+      - name: Set up GPG
+        if: matrix.config.os == 'ubuntu-22.04' && github.ref == 'refs/heads/main'
+        run: |
+          echo "${{ secrets.LAUNCHPAD_GPG_KEY }}" | gpg --batch --import
+          echo "${{ secrets.LAUNCHPAD_GPG_KEY_ID }}:6:" | gpg --import-ownertrust
+      - name: Setup SSH for Launchpad
+        if: matrix.config.os == 'ubuntu-22.04' && github.ref == 'refs/heads/main'
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.LAUNCHPAD_SSH_KEY }}" > ~/.ssh/launchpad-ci_id_rsa
+          chmod 600 ~/.ssh/launchpad-ci_id_rsa
+          ssh-keyscan -t rsa git.launchpad.net >> ~/.ssh/known_hosts
+      - name: Prep launchpad
+        if: matrix.config.os == 'ubuntu-22.04' && github.ref == 'refs/heads/main'
+        env:
+          GPG_KEY_ID: ${{ secrets.LAUNCHPAD_GPG_KEY_ID }}
+        id: launchpadid
+        run: |
+          dpkg-buildpackage -k"$GPG_KEY_ID" -S -sa
+          echo "CHANGES_NAME=$(ls ../*.changes | head -1 | xargs -n 1 basename)" >> $GITHUB_OUTPUT
+      - name: Upload package to Launchpad PPA
+        if: matrix.config.os == 'ubuntu-22.04' && github.ref == 'refs/heads/main'
+        run: |
+          dput ppa:coozoo/qtmdview ../${{ steps.launchpadid.outputs.CHANGES_NAME }}
       - name: build on linux
         if: matrix.config.os == 'ubuntu-22.04' && (github.ref == 'refs/heads/main' || needs.create_release.outputs.build_lin == '1')
         id: buildlinux
