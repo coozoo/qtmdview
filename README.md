@@ -133,6 +133,87 @@ selection in the view is found in the source and how the two scroll together, li
 `translations/*.ts`, built into the program. After changing texts in the code:
 `lupdate -no-obsolete -locations none qtmdview.pro`, then translate the new ones in Qt Linguist.
 
+## Contributing
+
+Patches are welcome. A few rules of this project that are easy to miss.
+
+### Send pull requests to `slave`, not `main`
+
+`slave` is the integration branch: work is collected there and `main` only ever receives merges
+from it. Every push to `main` builds a release, so nothing lands there untested. Branch off
+`slave`:
+
+```bash
+git remote add upstream https://github.com/coozoo/qtmdview.git
+git fetch upstream
+git switch -c my-fix upstream/slave
+```
+
+If you already branched off `main`, rebase instead of only switching the base in the GitHub UI,
+which would drag `main`'s merge commits into `slave`:
+
+```bash
+git rebase --onto upstream/slave upstream/main my-fix
+git push --force-with-lease
+```
+
+Set the base to `slave` *before* you push. Changing the base afterwards fires a `pull_request`
+event of type `edited`, which does not start the build; push once more to start it.
+
+### Build tags
+
+A push to `slave` or a pull request against it builds every platform, kept as workflow artifacts
+rather than a release. Tags in the last commit message (or in the PR title or description) build
+only some:
+
+| Tag | Builds |
+|---|---|
+| `[build linux]` | Linux: the AppImage (the .deb is built too, but kept only in a release) |
+| `[build win]` | Windows: the zip and the installer |
+| `[build mac]` | the macOS .dmg (same as `[build mac dmg]`) |
+| `[build mac zip]` | the macOS .zip |
+| `[skip ci]` | nothing |
+
+### It has to build with Qt 6.2
+
+The Linux packages are built on Ubuntu 22.04 with its own Qt 6.2, so that they run on every
+system still in use and on all newer ones. Use nothing newer than Qt 6.2's API. The code is
+C++17.
+
+### `3rdparty/` changes go through its patches
+
+md4c, litehtml, gumbo and qlitehtml are copies of their projects' sources. A change to them goes
+into `3rdparty/patches/` as well, so that `tools/update-3rdparty.sh` keeps it when they are
+updated; [3rdparty/README.md](3rdparty/README.md) says what each patch does.
+
+### One concern per pull request
+
+Please don't bundle build-configuration changes with a fix.
+
+### Text and translations
+
+Text in the program and the repository is in American English. New strings go through `tr()`;
+update the `.ts` files with Qt 6's lupdate (see [Translations](#translations)). The Ukrainian
+translation is kept complete: translate your strings, or say in the PR that you could not.
+
+### Run the tests before submitting
+
+The Tests workflow runs them on every push to `slave` and every pull request against it, but
+please run them before you submit too (`qmake6 CONFIG+=tests && make check`), and say in the PR
+on which platforms you tried the change.
+
+### Keep the PR description in sync
+
+GitHub does not rewrite a pull request's description when you force-push. If you drop or change
+part of your work, edit the description too.
+
+### If you are contributing from a fork
+
+- The first pull request of a new contributor waits for a maintainer to approve its workflow
+  run. This is normal.
+- Pull requests from forks get no repository secrets, so steps that publish can fail for reasons
+  that have nothing to do with your patch.
+
 ## License
 
 GPL 3 (see `LICENSE`). Built in from `3rdparty/` (see `3rdparty/README.md`):

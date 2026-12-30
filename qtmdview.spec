@@ -21,7 +21,7 @@ Provides: bundled(litehtml)
 Provides: bundled(gumbo-parser)
 
 # openSUSE and Mageia by their macros; anything else (Fedora, RHEL, CentOS, openEuler) takes
-# Fedora's packages: RHEL's own macro is %rhel, the %rhel_version that was tested here is
+# Fedora's packages: RHEL's own macro is rhel, the rhel_version that was tested here is
 # openSUSE's build service's, so on RHEL nothing was built and the package came out empty
 %if 0%{?suse_version} || 0%{?sle_version}
 Group:          Productivity/Text/Utilities
