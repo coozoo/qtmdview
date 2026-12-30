@@ -1,0 +1,448 @@
+name: Release_Version
+
+on:
+  push:
+    branches:
+      - main
+      - slave
+  pull_request:
+    branches: [ slave ]
+
+# Creating a release and uploading its files needs a token that may write.
+# This repository still defaults to a read-write token; asked for explicitly
+# so a change of that default does not break releases.
+permissions:
+  contents: write
+
+# Same scheme as qtjsondiff / qtrfpowermeter / trackrideviz:
+#   * push to main          -> build everything, create a GitHub release, upload assets
+#   * push to slave / PR    -> build only, results are kept as workflow artifacts
+#   * [skip ci] in the commit message skips the run
+#   * [build linux] [build win] [build mac] [build mac dmg] [build mac zip]
+#     in the commit message (or PR title/body) limit the non-main build to those targets
+#
+# No Launchpad upload yet: once ppa:coozoo/qtmdview exists, the "Set up GPG" .. "Upload package
+# to Launchpad PPA" steps of qtjsondiff's build_all.yml go in before "build on linux"
+
+jobs:
+  check-skip:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Check commit message
+        env:
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          if [[ "$COMMIT_MSG" == *"[skip ci]"* ]]; then
+            echo "Skipping workflow"
+            exit 1
+          fi
+  create_release:
+    name: Create release
+    needs: check-skip
+    runs-on: ubuntu-22.04
+    outputs:
+      upload_url: ${{ steps.create_release.outputs.upload_url }}
+      build_mac_dmg: ${{ steps.set_flags.outputs.build_mac_dmg }}
+      build_mac_zip: ${{ steps.set_flags.outputs.build_mac_zip }}
+      build_win: ${{ steps.set_flags.outputs.build_win }}
+      build_lin: ${{ steps.set_flags.outputs.build_lin }}
+      # the release's tag as GitHub names it, for the program to know which release it is
+      release_tag: ${{ steps.build.outputs.VER_TAG_NAME }}_${{ github.ref }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+      - name: get app version
+        run: |
+          echo "VER_TAG_NAME=$(cat main.cpp |grep 'const QString APP'|awk -F\" '{print $2;}')-$(date +'%Y%m%d%H%M')" >> $GITHUB_OUTPUT
+          echo "APP_NAME=$(cat *.pro |grep 'TARGET ='|awk -F\= '{print $2;}'| tr -d ' ')" >> $GITHUB_OUTPUT
+        id: build
+      - name: Generate release notes
+        id: generate_notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          LAST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
+          if [ -n "$LAST_TAG" ]; then
+            git log "${LAST_TAG}..HEAD" --pretty=format:"* %s (%h)" > release_notes.md
+          else
+            git log --pretty=format:"* %s (%h)" > release_notes.md
+          fi
+      - name: Debug release notes
+        run: |
+          echo "--- Start release_notes.md ---"
+          sed -n '1,120p' release_notes.md
+          echo "--- End release_notes.md ---"
+      - name: Create release
+        if: github.ref == 'refs/heads/main'
+        id: create_release
+        uses: softprops/action-gh-release@v3
+        with:
+          body_path: release_notes.md
+          tag_name: ${{ steps.build.outputs.VER_TAG_NAME }}_${{ github.ref }}
+          name: Release CI ${{ steps.build.outputs.VER_TAG_NAME }} ${{ github.ref }}
+          # published at once: the other jobs upload their files into it afterwards
+          draft: false
+          prerelease: false
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Set build flags from PR tags or commit message
+        id: set_flags
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          if [[ "$EVENT_NAME" = "pull_request" ]]; then
+            SRC="$PR_TITLE $PR_BODY"
+          else
+            SRC="$COMMIT_MSG"
+          fi
+
+          BUILD_MAC_DMG=0
+          BUILD_MAC_ZIP=0
+          BUILD_WIN=0
+          BUILD_LIN=0
+
+          if echo "$SRC" | grep -iq '\[build mac dmg\]'; then BUILD_MAC_DMG=1; fi
+          if echo "$SRC" | grep -iq '\[build mac\]'; then BUILD_MAC_DMG=1; fi
+          if echo "$SRC" | grep -iq '\[build mac zip\]'; then BUILD_MAC_ZIP=1; fi
+          if echo "$SRC" | grep -iq '\[build win\]'; then BUILD_WIN=1; fi
+          if echo "$SRC" | grep -iq '\[build linux\]'; then BUILD_LIN=1; fi
+
+          if [[ "$BUILD_MAC_DMG" -eq 0 && "$BUILD_MAC_ZIP" -eq 0 && "$BUILD_WIN" -eq 0 && "$BUILD_LIN" -eq 0 ]]; then
+            BUILD_MAC_DMG=1
+            BUILD_MAC_ZIP=1
+            BUILD_WIN=1
+            BUILD_LIN=1
+          fi
+
+          echo "build_mac_dmg=$BUILD_MAC_DMG" >> $GITHUB_OUTPUT
+          echo "build_mac_zip=$BUILD_MAC_ZIP" >> $GITHUB_OUTPUT
+          echo "build_win=$BUILD_WIN" >> $GITHUB_OUTPUT
+          echo "build_lin=$BUILD_LIN" >> $GITHUB_OUTPUT
+  build_release:
+    name: Build release
+    needs: create_release
+    runs-on: ${{ matrix.config.os }}
+    env:
+      # the release's tag, for a check of newer releases the program may get one day; artifacts
+      # of other branches are no releases
+      QTMDVIEW_RELEASE_TAG: ${{ github.ref == 'refs/heads/main' && needs.create_release.outputs.release_tag || '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - os: ubuntu-22.04
+          - os: macos-latest
+          - os: windows-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      # ---------------------------------------------------------------- Linux
+      - name: get app version
+        if: matrix.config.os == 'ubuntu-22.04' && (github.ref == 'refs/heads/main' || needs.create_release.outputs.build_lin == '1')
+        run: |
+          echo "VER_TAG_NAME=$(cat main.cpp |grep 'const QString APP'|awk -F\" '{print $2;}')-$(date +'%Y%m%d%H%M')" >> $GITHUB_OUTPUT
+          echo "APP_NAME=$(cat *.pro |grep 'TARGET ='|awk -F\= '{print $2;}'| tr -d ' ')" >> $GITHUB_OUTPUT
+        id: build
+      # The packages downloaded are kept between runs, as setup-msys2 keeps Windows': still
+      # installed every time, only not fetched again. Kept for one image of the runner, which
+      # brings newer versions; a new one starts from the last.
+      - name: runner image
+        if: matrix.config.os != 'windows-latest'
+        id: image
+        shell: bash
+        run: echo "version=${ImageVersion:-none}" >> $GITHUB_OUTPUT
+      - name: apt downloads (kept between runs)
+        if: matrix.config.os == 'ubuntu-22.04' && (github.ref == 'refs/heads/main' || needs.create_release.outputs.build_lin == '1')
+        uses: actions/cache@v6
+        with:
+          path: ~/apt-cache
+          key: apt-ubuntu-22.04-${{ steps.image.outputs.version }}-${{ hashFiles('.github/workflows/build_all.yml') }}
+          restore-keys: apt-ubuntu-22.04-
+      - name: install qt into linux
+        if: matrix.config.os == 'ubuntu-22.04' && (github.ref == 'refs/heads/main' || needs.create_release.outputs.build_lin == '1')
+        run: |
+          mkdir -p ~/apt-cache/partial
+          echo "Dir::Cache::Archives \"$HOME/apt-cache\";" | sudo tee /etc/apt/apt.conf.d/99downloads-kept
+          sudo apt-get update -qq
+          sudo apt-get -y install debhelper devscripts fakeroot zsync qt6-base-dev qt6-tools-dev qt6-tools-dev-tools qt6-l10n-tools qt6-qpa-plugins libgl1-mesa-dev libfuse2 qt6-image-formats-plugins xvfb
+          # versions no longer on the mirror go; the rest readable for the cache to be saved
+          sudo apt-get autoclean -qq
+          sudo chown -R "$(id -u):$(id -g)" ~/apt-cache
+      - name: Update changelog
+        if: matrix.config.os == 'ubuntu-22.04' && (github.ref == 'refs/heads/main' || needs.create_release.outputs.build_lin == '1')
+        run: bash debian/update-changelog.sh
+      - name: build on linux
+        if: matrix.config.os == 'ubuntu-22.04' && (github.ref == 'refs/heads/main' || needs.create_release.outputs.build_lin == '1')
+        id: buildlinux
+        run: |
+          # the package's own steps rather than dpkg-buildpackage: no .buildinfo and no debug
+          # symbols package, as neither is uploaded
+          DEB_BUILD_OPTIONS=noddebs debian/rules build
+          DEB_BUILD_OPTIONS=noddebs fakeroot debian/rules binary
+          cp ../*.deb ./
+          echo "DEB_PACK_NAME=$(ls *.deb|head -1|xargs -n 1 basename)" >> $GITHUB_OUTPUT
+          dpkg -c ./*.deb | grep -q "usr/bin/${{ steps.build.outputs.APP_NAME }}" || { echo "::error::No binary in the .deb"; exit 1; }
+          # the AppImage is built again from clean, with the release config
+          qmake6 CONFIG+=release PREFIX=/usr
+          make clean
+          make -j$(nproc)
+          ldd ${{ steps.build.outputs.APP_NAME }} | grep -q libQt6Widgets || { echo "::error::Not linked against Qt"; exit 1; }
+          mkdir -p appdir/usr/bin
+          cp ${{ steps.build.outputs.APP_NAME }} appdir/usr/bin/${{ steps.build.outputs.APP_NAME }}
+          mkdir -p appdir/usr/share/icons/hicolor/256x256/apps
+          cp images/qtmdview.png appdir/usr/share/icons/hicolor/256x256/apps/${{ steps.build.outputs.APP_NAME }}.png
+          mkdir -p appdir/usr/share/applications/
+          cp *.desktop appdir/usr/share/applications/
+          mkdir -p appdir/usr/share/metainfo
+          cp *.metainfo.xml appdir/usr/share/metainfo/
+          # go-appimage (as qtjsondiff and trackrideviz), linuxdeployqt is no longer kept up.
+          # Plain deploy, not -s: what the AppImage exclude list names (glibc, libGL and GLX, X11)
+          # comes from the system, where it fits the graphics driver
+          wget -c -nv https://github.com/$(wget -q https://github.com/probonopd/go-appimage/releases/expanded_assets/continuous -O - | grep "appimagetool-.*-x86_64.AppImage" | head -n 1 | cut -d '"' -f 2)
+          chmod +x appimagetool-*.AppImage
+          # the folder holding Qt's plugins/; not whatever QTDIR the machine has
+          QTDIR=/usr/lib/x86_64-linux-gnu/qt6 ./appimagetool-*.AppImage deploy appdir/usr/share/applications/*.desktop
+          find appdir -name 'libqxcb.so' | grep -q . || { echo "::error::No xcb platform plugin in the AppImage"; exit 1; }
+          # Qt finds the plugins only when AppRun tells it where they are
+          python3 tools/appimage/patch-apprun.py appdir/AppRun
+          VERSION=${{ steps.build.outputs.VER_TAG_NAME }} ./appimagetool-*.AppImage ./appdir
+          mv Qt_Markdown_View-*-x86_64.AppImage ./Qt_Markdown_View-x86_64.AppImage
+          # it has to start on a display: still running after 15 s, it did (timeout ends it with 124);
+          # one that cannot load its display plugin aborts at once
+          set +e
+          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a timeout 15 ./Qt_Markdown_View-x86_64.AppImage README.md
+          rc=$?
+          set -e
+          [ "$rc" -eq 124 ] || { echo "::error::The AppImage did not start (exit code $rc)"; exit 1; }
+          # AppImage updaters take the .zsync from the latest release and fetch only the changed
+          # parts; the embedded information names the file with its version, so the name it has
+          # now goes in, and the .zsync is made from the final file
+          rm -f Qt_Markdown_View-*-x86_64.AppImage.zsync
+          python3 tools/appimage/set-update-info.py Qt_Markdown_View-x86_64.AppImage \
+            "gh-releases-zsync|${GITHUB_REPOSITORY%%/*}|${GITHUB_REPOSITORY#*/}|latest|Qt_Markdown_View-x86_64.AppImage.zsync"
+          zsyncmake -u Qt_Markdown_View-x86_64.AppImage -o Qt_Markdown_View-x86_64.AppImage.zsync Qt_Markdown_View-x86_64.AppImage
+          ls -l
+      - name: Upload Release Asset Linux AppImage
+        if: matrix.config.os == 'ubuntu-22.04' && github.ref == 'refs/heads/main'
+        id: upload-release-asset-linux-appimage
+        uses: shogo82148/actions-upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ needs.create_release.outputs.upload_url }}
+          asset_path: ./Qt_Markdown_View-x86_64.AppImage
+          asset_name: Qt_Markdown_View-x86_64.AppImage
+          asset_content_type: application/octet-stream
+      - name: Upload Release Asset Linux AppImage zsync
+        if: matrix.config.os == 'ubuntu-22.04' && github.ref == 'refs/heads/main'
+        uses: shogo82148/actions-upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ needs.create_release.outputs.upload_url }}
+          asset_path: ./Qt_Markdown_View-x86_64.AppImage.zsync
+          asset_name: Qt_Markdown_View-x86_64.AppImage.zsync
+          asset_content_type: application/octet-stream
+      - name: Upload deb to release
+        if: matrix.config.os == 'ubuntu-22.04' && github.ref == 'refs/heads/main'
+        id: upload-release-asset-linux-deb
+        uses: shogo82148/actions-upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ needs.create_release.outputs.upload_url }}
+          asset_path: ${{ steps.buildlinux.outputs.DEB_PACK_NAME }}
+          asset_name: ${{ steps.buildlinux.outputs.DEB_PACK_NAME }}
+          asset_content_type: application/octet-stream
+      - name: Archive Linux AppImage
+        if: matrix.config.os == 'ubuntu-22.04' && github.ref != 'refs/heads/main' && needs.create_release.outputs.build_lin == '1'
+        uses: actions/upload-artifact@v7
+        with:
+          name: Qt_Markdown_View-x86_64.AppImage
+          path: ./Qt_Markdown_View-x86_64.AppImage
+          overwrite: true
+      - name: Archive Linux deb
+        if: matrix.config.os == 'ubuntu-22.04' && github.ref != 'refs/heads/main' && needs.create_release.outputs.build_lin == '1'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.buildlinux.outputs.DEB_PACK_NAME }}
+          path: ./${{ steps.buildlinux.outputs.DEB_PACK_NAME }}
+          overwrite: true
+
+      # ---------------------------------------------------------------- macOS
+      - name: get app version
+        if: matrix.config.os == 'macos-latest' && (github.ref == 'refs/heads/main' || needs.create_release.outputs.build_mac_dmg == '1' || needs.create_release.outputs.build_mac_zip == '1')
+        run: |
+          echo "VER_TAG_NAME=$(cat main.cpp |grep 'const QString APP'|awk -F\" '{print $2;}')" >> $GITHUB_OUTPUT
+          echo "APP_NAME=$(cat *.pro |grep 'TARGET ='|awk -F\= '{print $2;}'| tr -d ' ')" >> $GITHUB_OUTPUT
+        id: buildosx
+      - name: Homebrew downloads (kept between runs)
+        if: matrix.config.os == 'macos-latest' && (github.ref == 'refs/heads/main' || needs.create_release.outputs.build_mac_dmg == '1' || needs.create_release.outputs.build_mac_zip == '1')
+        uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/Homebrew
+          key: brew-${{ steps.image.outputs.version }}-${{ hashFiles('.github/workflows/build_all.yml') }}
+          restore-keys: brew-${{ steps.image.outputs.version }}-
+      - name: install qt OSX
+        if: matrix.config.os == 'macos-latest' && (github.ref == 'refs/heads/main' || needs.create_release.outputs.build_mac_dmg == '1' || needs.create_release.outputs.build_mac_zip == '1')
+        # Homebrew as the runner image has it: updating itself first, and cleaning up after,
+        # take minutes and are not needed on a machine used once
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+        run: brew install qt
+      - name: buid OSX
+        if: matrix.config.os == 'macos-latest' && (github.ref == 'refs/heads/main' || needs.create_release.outputs.build_mac_dmg == '1' || needs.create_release.outputs.build_mac_zip == '1')
+        run: |
+          chmod 777 MAC_build_RELEASE.sh
+          ./MAC_build_RELEASE.sh
+          ls -l
+          otool -L ${{ steps.buildosx.outputs.APP_NAME }}.app/Contents/MacOS/${{ steps.buildosx.outputs.APP_NAME }} | grep -q QtWidgets \
+            || { echo "::error::Not linked against Qt"; exit 1; }
+          ZIP_NAME="$(ls ${{ steps.buildosx.outputs.APP_NAME }}_*.zip | head -n1)"
+          DMG_NAME="$(ls ${{ steps.buildosx.outputs.APP_NAME }}_*.dmg | head -n1)"
+          echo "zip found: $ZIP_NAME"
+          echo "dmg found: $DMG_NAME"
+          echo "MAC_ZIP_NAME=$ZIP_NAME" >> $GITHUB_OUTPUT
+          echo "MAC_DMG_NAME=$DMG_NAME" >> $GITHUB_OUTPUT
+        id: bundleosx
+      - name: Upload Release Asset dmg
+        if: matrix.config.os == 'macos-latest' && github.ref == 'refs/heads/main'
+        id: upload-release-asset-dmg
+        uses: shogo82148/actions-upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ needs.create_release.outputs.upload_url }}
+          asset_path: ./${{ steps.bundleosx.outputs.MAC_DMG_NAME }}
+          asset_name: ${{ steps.buildosx.outputs.APP_NAME }}_${{ steps.buildosx.outputs.VER_TAG_NAME }}.dmg
+          asset_content_type: application/octet-stream
+      - name: Upload Release Asset zip
+        if: matrix.config.os == 'macos-latest' && github.ref == 'refs/heads/main'
+        id: upload-release-asset-zip
+        uses: shogo82148/actions-upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ needs.create_release.outputs.upload_url }}
+          asset_path: ./${{ steps.bundleosx.outputs.MAC_ZIP_NAME }}
+          asset_name: ${{ steps.buildosx.outputs.APP_NAME }}_${{ steps.buildosx.outputs.VER_TAG_NAME }}.zip
+          asset_content_type: application/zip
+      - name: Archive macOS zip
+        if: matrix.config.os == 'macos-latest' && github.ref != 'refs/heads/main' && needs.create_release.outputs.build_mac_zip == '1'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.buildosx.outputs.APP_NAME }}_${{ steps.buildosx.outputs.VER_TAG_NAME }}.zip
+          path: ./${{ steps.bundleosx.outputs.MAC_ZIP_NAME }}
+          overwrite: true
+      - name: Archive macOS dmg
+        if: matrix.config.os == 'macos-latest' && github.ref != 'refs/heads/main' && needs.create_release.outputs.build_mac_dmg == '1'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.buildosx.outputs.APP_NAME }}_${{ steps.buildosx.outputs.VER_TAG_NAME }}.dmg
+          path: ./${{ steps.bundleosx.outputs.MAC_DMG_NAME }}
+          overwrite: true
+
+      # -------------------------------------------------------------- Windows
+      - name: Setup MSYS2 env
+        if: matrix.config.os == 'windows-latest' && (github.ref == 'refs/heads/main' || needs.create_release.outputs.build_win == '1')
+        uses: msys2/setup-msys2@v2
+        # UCRT64: MSYS2's MINGW64 lost Qt's image formats and translations (2026-11)
+        with:
+          msystem: MSYS
+          install: >-
+            mingw-w64-ucrt-x86_64-toolchain
+            base-devel
+            p7zip
+            mingw-w64-ucrt-x86_64-qt6-base
+            mingw-w64-ucrt-x86_64-qt6-imageformats
+            mingw-w64-ucrt-x86_64-qt6-tools
+            mingw-w64-ucrt-x86_64-qt6-translations
+            mingw-w64-ucrt-x86_64-nsis
+      - name: get app version
+        if: matrix.config.os == 'windows-latest' && (github.ref == 'refs/heads/main' || needs.create_release.outputs.build_win == '1')
+        run: |
+          echo "VER_TAG_NAME=$(cat main.cpp |grep 'const QString APP'|awk -F\" '{print $2;}')-$(date +'%Y%m%d%H%M')" >> $GITHUB_OUTPUT
+          echo "APP_NAME=$(cat *.pro |grep 'TARGET ='|awk -F\= '{print $2;}'| tr -d ' ')" >> $GITHUB_OUTPUT
+        shell: msys2 {0}
+        id: buildwin
+      - name: make 64 win app
+        if: matrix.config.os == 'windows-latest' && (github.ref == 'refs/heads/main' || needs.create_release.outputs.build_win == '1')
+        run: |
+          set MSYSTEM=UCRT64
+          ROOTMSYS=/d/a/_temp/msys64/ucrt64
+          export PATH=$ROOTMSYS/bin:$PATH
+          $ROOTMSYS/bin/qmake6 --version || echo "qmake failed to run"
+          qmake6
+          make -j$(nproc)
+          objdump -p release/${{ steps.buildwin.outputs.APP_NAME }}.exe | grep -iq "DLL Name: Qt6Widgets" \
+            || { echo "::error::Not linked against Qt"; exit 1; }
+          rm -f release/*.o; rm -f release/*.cpp; rm -f release/*.h
+          windeployqt6.exe release/${{ steps.buildwin.outputs.APP_NAME }}.exe
+          # windeployqt brings Qt alone; the MinGW (UCRT) runtime and the libraries Qt and its
+          # plugins import come from MSYS2, followed to the end: a list by hand misses what a new
+          # Qt links
+          cp $ROOTMSYS/bin/libgcc_s_seh*.dll $ROOTMSYS/bin/libstdc++*.dll $ROOTMSYS/bin/libwinpthread*.dll release/
+          while :; do
+            added=0
+            while IFS= read -r -d '' binary; do
+              for dll in $(objdump -p "$binary" | sed -n 's/^[[:space:]]*DLL Name: //p'); do
+                if [ ! -e "release/$dll" ] && [ -e "$ROOTMSYS/bin/$dll" ]; then
+                  cp "$ROOTMSYS/bin/$dll" release/
+                  echo "also: $dll (for $(basename "$binary"))"
+                  added=1
+                fi
+              done
+            done < <(find release \( -iname '*.dll' -o -iname '*.exe' \) -print0)
+            [ "$added" = 0 ] && break
+          done
+          [ -e release/platforms/qwindows.dll ] || { echo "::error::No windows platform plugin"; exit 1; }
+          mv release ${{ steps.buildwin.outputs.APP_NAME }}_${{ steps.buildwin.outputs.VER_TAG_NAME }}_WIN64; 7z -tzip a ${{ steps.buildwin.outputs.APP_NAME }}_${{ steps.buildwin.outputs.VER_TAG_NAME }}_WIN64.zip ./${{ steps.buildwin.outputs.APP_NAME }}_${{ steps.buildwin.outputs.VER_TAG_NAME }}_WIN64/
+          # the same folder as an installer, for those who would rather install than unpack
+          MAKENSIS=$ROOTMSYS/bin/makensis.exe windows/make-installer.sh \
+            ./${{ steps.buildwin.outputs.APP_NAME }}_${{ steps.buildwin.outputs.VER_TAG_NAME }}_WIN64 \
+            "$(cat main.cpp | grep 'const QString APP_VERSION' | awk -F\" '{print $2;}')" \
+            ./${{ steps.buildwin.outputs.APP_NAME }}_${{ steps.buildwin.outputs.VER_TAG_NAME }}_WIN64_setup.exe
+          ls -l
+        shell: msys2 {0}
+      - name: Upload Release Asset Win64
+        if: matrix.config.os == 'windows-latest' && github.ref == 'refs/heads/main'
+        id: upload-release-asset-win64
+        uses: shogo82148/actions-upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ needs.create_release.outputs.upload_url }}
+          asset_path: ./${{ steps.buildwin.outputs.APP_NAME }}_${{ steps.buildwin.outputs.VER_TAG_NAME }}_WIN64.zip
+          asset_name: ${{ steps.buildwin.outputs.APP_NAME }}_${{ steps.buildwin.outputs.VER_TAG_NAME }}_WIN64.zip
+          asset_content_type: application/zip
+      - name: Upload Release Asset Win64 installer
+        if: matrix.config.os == 'windows-latest' && github.ref == 'refs/heads/main'
+        uses: shogo82148/actions-upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ needs.create_release.outputs.upload_url }}
+          asset_path: ./${{ steps.buildwin.outputs.APP_NAME }}_${{ steps.buildwin.outputs.VER_TAG_NAME }}_WIN64_setup.exe
+          asset_name: ${{ steps.buildwin.outputs.APP_NAME }}_${{ steps.buildwin.outputs.VER_TAG_NAME }}_WIN64_setup.exe
+          asset_content_type: application/vnd.microsoft.portable-executable
+      - name: Archive Win64 zip
+        if: matrix.config.os == 'windows-latest' && github.ref != 'refs/heads/main' && needs.create_release.outputs.build_win == '1'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.buildwin.outputs.APP_NAME }}_${{ steps.buildwin.outputs.VER_TAG_NAME }}_WIN64.zip
+          path: ./${{ steps.buildwin.outputs.APP_NAME }}_${{ steps.buildwin.outputs.VER_TAG_NAME }}_WIN64.zip
+          overwrite: true
+      - name: Archive Win64 installer
+        if: matrix.config.os == 'windows-latest' && github.ref != 'refs/heads/main' && needs.create_release.outputs.build_win == '1'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.buildwin.outputs.APP_NAME }}_${{ steps.buildwin.outputs.VER_TAG_NAME }}_WIN64_setup.exe
+          path: ./${{ steps.buildwin.outputs.APP_NAME }}_${{ steps.buildwin.outputs.VER_TAG_NAME }}_WIN64_setup.exe
+          overwrite: true

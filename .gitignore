@@ -54,3 +54,20 @@ compile_commands.json
 *creator.user*
 
 *_qmlcache.qrc
+
+# the binary of an in-source build
+/qtmdview
+/qtmdview.app/
+
+# debian build leftovers
+debian/changelog.bak
+debian/qtmdview/
+debian/.debhelper/
+debian/files
+debian/*.substvars
+debian/*.debhelper.log
+
+# local CI/AppImage leftovers
+appdir/
+*.AppImage
+__pycache__/
