@@ -26,6 +26,9 @@
 #include <QWheelEvent>
 
 #include <algorithm>
+#if defined(__GLIBC__) || defined(Q_OS_ANDROID)
+#include <malloc.h>
+#endif
 #include <cmath>
 #include <utility>
 
@@ -40,6 +43,18 @@ const int tilesKeptAround = 1;  // above and below those in sight
 // A scroll bar drawn with each step has the whole window's image copied each time (it is beside
 // the OpenGL page): drawn this often at most, the page itself moving with every step
 const int scrollBarFrameMs = 50;
+
+// Memory freed with the last document (its pictures above all) given back to the system: the
+// allocator keeps it otherwise, for the program to use again, and the program looked as large as
+// with the largest document it had shown
+void releaseFreedMemory()
+{
+#if defined(__GLIBC__)
+    malloc_trim(0);
+#elif defined(Q_OS_ANDROID) && defined(M_PURGE)
+    mallopt(M_PURGE, 0);
+#endif
+}
 
 bool isMarkdownFile(const QString &path)
 {
@@ -83,12 +98,16 @@ DocumentView::DocumentView(QWidget *parent)
             // drawn again only when a step was left out: setUpdatesEnabled(true) draws it anyway
             if (std::exchange(m_barStepsSkipped, false))
                 verticalScrollBar()->setUpdatesEnabled(true);
-            else
+            else {
+                // what setUpdatesEnabled(false) set, without its repaint
                 verticalScrollBar()->setAttribute(Qt::WA_UpdatesDisabled, false);
+                verticalScrollBar()->setAttribute(Qt::WA_ForceUpdatesDisabled, false);
+            }
         });
         verticalScrollBar()->installEventFilter(this);
         connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
-            if (verticalScrollBar()->isSliderDown())
+            // not where the indicator stands in for it, nor while its slider is dragged
+            if (!verticalScrollBar()->isVisible() || verticalScrollBar()->isSliderDown())
                 return;
             if (m_barTimer.isActive())
                 m_barStepsSkipped = true;
@@ -129,6 +148,7 @@ void DocumentView::setMarkdown(const QByteArray &markdown, const QUrl &file)
         verticalScrollBar()->setValue(position);
     } else {
         renderMarkdown();
+        releaseFreedMemory();
     }
 }
 
@@ -529,7 +549,9 @@ void DocumentView::paintWhole()
     const double pinch = m_pinchFactor;
     const QPointF center = m_pinchCenter;
     const int first = (std::max)(0, int((top + center.y() - center.y() / pinch) / tileHeight));
-    const int last = int((top + center.y() + (all.height() - center.y()) / pinch) / tileHeight);
+    // none past the document's end
+    const int lastOfPage = int(std::ceil(documentHeight() * zoomFactor() / tileHeight));
+    const int last = (std::min)(lastOfPage, int((top + center.y() + (all.height() - center.y()) / pinch) / tileHeight));
     for (auto it = m_tiles.begin(); it != m_tiles.end();) {
         if (it->first < first - tilesKeptAround || it->first > last + tilesKeptAround)
             it = m_tiles.erase(it);
@@ -544,14 +566,29 @@ void DocumentView::paintWhole()
     gl->glDisable(GL_BLEND);
     if (!m_blitter) {
         m_blitter = std::make_unique<QOpenGLTextureBlitter>();
-        m_blitter->create();
+        if (!m_blitter->create()) {
+            // no tiles then: the page drawn whole each time, as before them
+            m_blitter.reset();
+            QPaintEvent whole(all);
+            QLiteHtmlWidget::paintEvent(&whole);
+            return;
+        }
+        // Qt may make the viewport a new context (Android's lost after the program was in the
+        // background, another window): what belongs to the old one goes with it
+        m_contextGone = connect(QOpenGLContext::currentContext(), &QOpenGLContext::aboutToBeDestroyed, this,
+                                &DocumentView::releaseOpenGL);
     }
     const QRect target(QPoint(), all.size() * scale);
     m_blitter->bind();
     for (int index = first; index <= last; ++index) {
         auto it = m_tiles.find(index);
-        if (it == m_tiles.end())
+        if (it == m_tiles.end()) {
+            // in a pinch, only those drawn already: zoomed far out, the part shown is many screens
+            // tall, and all of it is drawn again at the new zoom anyway
+            if (pinch != 1)
+                continue;
             it = m_tiles.emplace(index, drawTile(index, scale)).first;
+        }
         // where it goes, made larger about the pinch's centre, in device pixels
         const QRectF place(0, index * tileHeight - top, all.width(), tileHeight);
         const QRectF shown((place.topLeft() - center) * pinch + center, place.size() * pinch);
@@ -595,17 +632,24 @@ void DocumentView::dropTiles()
         dropTile(m_tiles.begin());
 }
 
+void DocumentView::releaseOpenGL()
+{
+    // textures go with their context current; all drawn again in the next one
+    disconnect(m_contextGone);
+    auto *surface = static_cast<QOpenGLWidget *>(viewport());
+    surface->makeCurrent();
+    m_tiles.clear();
+    m_staleTiles.clear();
+    m_blitter.reset();
+    surface->doneCurrent();
+    m_tilesWidth = 0;
+}
+
 DocumentView::~DocumentView()
 {
-    // textures go with their context current
-    if (m_glViewport) {
-        auto *surface = static_cast<QOpenGLWidget *>(viewport());
-        surface->makeCurrent();
-        m_tiles.clear();
-        m_staleTiles.clear();
-        m_blitter.reset();
-        surface->doneCurrent();
-    }
+    // (the viewport's context goes after this, with the viewport: not to be told then)
+    if (m_glViewport)
+        releaseOpenGL();
 }
 
 void DocumentView::pinch(double factor, const QPoint &center, bool done)

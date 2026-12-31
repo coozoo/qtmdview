@@ -18,6 +18,7 @@ private:
     QComboBox *m_style = nullptr;
     QComboBox *m_colors = nullptr;
     QComboBox *m_language = nullptr;
+    QCheckBox *m_openGL = nullptr;  // not on Android, where it is always on
     QCheckBox *m_pageNumbers = nullptr;
     QComboBox *m_pageSize = nullptr;
 };

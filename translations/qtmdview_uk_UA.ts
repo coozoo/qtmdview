@@ -625,6 +625,14 @@ It is shown read-only, so that saving cannot put those marks into it for good. S
         <translation>Мова зміниться після перезапуску.</translation>
     </message>
     <message>
+        <source>Draw the document and the source with OpenGL</source>
+        <translation>Малювати документ і джерело через OpenGL</translation>
+    </message>
+    <message>
+        <source>Smoother scrolling on a slow processor; the graphics driver takes about 100 MB more memory. Changes after a restart.</source>
+        <translation>Плавніше прокручування на повільному процесорі; графічний драйвер займає приблизно на 100 МБ більше пам’яті. Змінюється після перезапуску.</translation>
+    </message>
+    <message>
         <source>PDF export</source>
         <translation>Експорт у PDF</translation>
     </message>
@@ -647,6 +655,14 @@ It is shown read-only, so that saving cannot put those marks into it for good. S
     <message>
         <source>The language changes the next time the program starts.</source>
         <translation>Мова зміниться під час наступного запуску програми.</translation>
+    </message>
+    <message>
+        <source>Drawing</source>
+        <translation>Малювання</translation>
+    </message>
+    <message>
+        <source>The document is drawn the new way the next time the program starts.</source>
+        <translation>Документ малюватиметься по-новому після наступного запуску програми.</translation>
     </message>
 </context>
 <context>

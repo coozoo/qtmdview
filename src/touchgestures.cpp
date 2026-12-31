@@ -8,6 +8,7 @@
 #include <QScreen>
 #include <QStyleHints>
 #include <QTouchEvent>
+#include <QWindow>
 
 #include <cmath>
 
@@ -85,11 +86,18 @@ void TouchGestures::setPinch(Pinch pinch)
 
 void TouchGestures::stop()
 {
+    const bool moving = m_state == State::Panning || m_glideTimer.isActive();
     m_state = State::Idle;
     m_holdTimer.stop();
     m_glideTimer.stop();
     m_frameTimer.stop();
     m_pendingDy = 0;
+    if (moving)
+        emit settled();
+    // a pinch cut short: the page as it was
+    if (m_pinching && !m_pinchDone && m_pinch)
+        m_pinch(1, m_pinchCenter, true);
+    m_pinching = false;
 }
 
 int TouchGestures::frameMs() const
@@ -117,7 +125,8 @@ bool TouchGestures::eventFilter(QObject *watched, QEvent *event)
     case QEvent::TouchUpdate:
     case QEvent::TouchEnd:
     case QEvent::TouchCancel:
-        return watched->isWindowType() && touch(static_cast<QTouchEvent *>(event));
+        // this view's window's own touches, not a dialog's over it
+        return watched == m_area->window()->windowHandle() && touch(static_cast<QTouchEvent *>(event));
     default:
         break;
     }
@@ -181,13 +190,14 @@ bool TouchGestures::touch(QTouchEvent *event)
         m_pinchCenter = center();
         return true;
     }
-    if (!m_pinchDone && down.size() >= 2) {
+    if (!m_pinchDone && down.size() >= 2 && event->type() != QEvent::TouchCancel) {
         m_pinchFactor = distance() / m_pinchStartDistance;
         m_pinchCenter = center();
         m_pinch(m_pinchFactor, m_pinchCenter, false);
     } else if (!m_pinchDone) {
         m_pinchDone = true;
-        m_pinch(m_pinchFactor, m_pinchCenter, true);
+        // cancelled (the system took the touch): the page as it was
+        m_pinch(event->type() == QEvent::TouchCancel ? 1 : m_pinchFactor, m_pinchCenter, true);
     }
     if (!ended)
         return true;  // the finger left: nothing until it is lifted too

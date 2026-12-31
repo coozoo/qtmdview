@@ -234,6 +234,9 @@ MainWindow::MainWindow(QWidget *parent)
     });
     // stopped: on a whole line, so that a tap goes where it is seen
     connect(m_editorGestures, &TouchGestures::settled, this, [this] {
+        // (not shown as a shift, drawn without OpenGL: kept for the next drag, as a part of a line)
+        if (!m_editor->hasPixelShift())
+            return;
         const bool next = m_editorPan >= 0.5;
         m_editorPan = 0;
         m_editor->setPixelShift(0);
@@ -249,8 +252,11 @@ MainWindow::MainWindow(QWidget *parent)
     m_viewGestures->setPinch(
         [this](double factor, const QPoint &center, bool done) { m_view->pinch(factor, center, done); });
     m_editorGestures->setPinch([this](double factor, const QPoint &, bool done) {
-        if (done)
-            m_editor->zoomBy(factor);
+        if (!done)
+            return;
+        m_editorPan = 0;  // a part of a line of the old size
+        m_editor->setPixelShift(0);
+        m_editor->zoomBy(factor);
     });
     for (TouchGestures *gestures : {m_viewGestures, m_editorGestures}) {
         connect(gestures, &TouchGestures::swiped, this,
@@ -984,8 +990,9 @@ double MainWindow::editorTopLine() const
     const QTextBlock block = m_editor->document()->findBlockByLineNumber(value);
     if (!block.isValid())
         return 0;
-    // with the part of a line a finger has moved it
-    return block.blockNumber() + (value - block.firstLineNumber() + m_editorPan) / (std::max)(block.lineCount(), 1);
+    // with the part of a line a finger has moved it, where that is shown
+    const double pan = m_editor->hasPixelShift() ? m_editorPan : 0;
+    return block.blockNumber() + (value - block.firstLineNumber() + pan) / (std::max)(block.lineCount(), 1);
 }
 
 void MainWindow::setEditorTopLine(double line)

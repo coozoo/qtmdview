@@ -150,6 +150,8 @@ private:
     void dropTile(std::map<int, std::unique_ptr<QOpenGLTexture>>::iterator tile);
     void dropTiles();
     std::unique_ptr<QOpenGLTextureBlitter> m_blitter;
+    void releaseOpenGL();
+    QMetaObject::Connection m_contextGone;
     // what they were drawn for: another width, scale (device pixels) or sideways scroll draws all
     // of them again
     int m_tilesWidth = 0;

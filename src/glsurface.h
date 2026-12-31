@@ -1,5 +1,7 @@
 #pragma once
 
+#include "appearance.h"
+
 #include <QOpenGLWidget>
 
 #include <functional>
@@ -21,13 +23,12 @@ public:
     {
     }
 
-    // QTMDVIEW_RASTER=1 keeps the window's image, to compare
-    static bool enabled() { return !qEnvironmentVariableIsSet("QTMDVIEW_RASTER"); }
+    // where the views are to be drawn by it (Appearance::openGL)
+    static bool enabled() { return Appearance::openGL(); }
 
     // all that is painted on it drawn this many pixels higher (for what scrolls by whole steps,
     // to follow a finger between them)
     void setShift(int pixels) { m_shift = pixels; }
-    int shift() const { return m_shift; }
 
 protected:
     void paintGL() override { m_paint(); }

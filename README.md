@@ -108,7 +108,10 @@ branches keep them as workflow artifacts. `[skip ci]`, `[build linux]`, `[build 
 `[build mac]`, `[build android]` in the commit message choose what is built.
 
 The phone's layout can be tried on the desktop: `./qtmdview --phone README.md` (the mouse stands
-for the finger). `qtmdview.spec` builds an RPM from the `main` branch.
+for the finger). On Android the document and the source are drawn by OpenGL; on a desktop into the
+window's image unless *Edit → Preferences* says OpenGL (its driver costs some 100 MB).
+`QTMDVIEW_OPENGL=1` draws as on the phone, `QTMDVIEW_RASTER=1` without OpenGL, whatever the
+setting. `qtmdview.spec` builds an RPM from the `main` branch.
 
 ## Why another one
 

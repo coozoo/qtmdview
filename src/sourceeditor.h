@@ -29,7 +29,7 @@ public:
     // The text and its line numbers drawn this many pixels higher, less than a line: the editor
     // scrolls by lines, a finger by pixels. Only where OpenGL draws them; 0 when it stops.
     void setPixelShift(int pixels);
-    int pixelShift() const { return m_shift; }
+    bool hasPixelShift() const { return m_gl; }
 
     // Places for the input method (Android's selection handles, its cursor) in the editor's own
     // coordinates, as it asks for them: QPlainTextEdit gives them in its viewport's, which the

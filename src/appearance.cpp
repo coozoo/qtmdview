@@ -16,6 +16,7 @@ namespace {
 const char styleKey[] = "appearance/style";
 const char colorsKey[] = "appearance/colorScheme";
 const char languageKey[] = "appearance/language";
+const char openGLKey[] = "appearance/openGL";
 // as Colors has them, in its order
 const char *const colorWords[] = {"system", "light", "dark"};
 static_assert(std::size(colorWords) == int(Appearance::Colors::Dark) + 1);
@@ -101,6 +102,34 @@ QString Appearance::language()
 void Appearance::setLanguage(const QString &language)
 {
     QSettings().setValue(languageKey, language);
+}
+
+bool Appearance::openGL()
+{
+    if (qEnvironmentVariableIsSet("QTMDVIEW_RASTER"))
+        return false;
+    if (qEnvironmentVariableIsSet("QTMDVIEW_OPENGL"))
+        return true;
+#ifdef Q_OS_ANDROID
+    return true;
+#else
+    return openGLSetting();
+#endif
+}
+
+bool Appearance::openGLSetting()
+{
+    return QSettings().value(openGLKey, false).toBool();
+}
+
+bool Appearance::openGLForced()
+{
+    return qEnvironmentVariableIsSet("QTMDVIEW_RASTER") || qEnvironmentVariableIsSet("QTMDVIEW_OPENGL");
+}
+
+void Appearance::setOpenGL(bool on)
+{
+    QSettings().setValue(openGLKey, on);
 }
 
 void Appearance::apply()

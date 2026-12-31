@@ -2,7 +2,8 @@
 
 #include <QString>
 
-// The look chosen in Preferences: the widget style, light or dark colours, the language.
+// The look chosen in Preferences: the widget style, light or dark colours, the language, how the
+// document is drawn.
 // As in the other programs (trackrideviz, qtjsondiff): the same settings, the same palettes.
 namespace Appearance
 {
@@ -16,6 +17,15 @@ void setColors(Colors colors);
 inline const QString systemLanguage = QStringLiteral("system");
 QString language();  // systemLanguage, "en_US", "uk_UA"
 void setLanguage(const QString &language);
+// the document and the source drawn by OpenGL (by the GPU) rather than into the window's image:
+// smoother on a slow processor, some 100 MB more for the driver; read when the views are made.
+// Always on Android, where the window's image is copied and uploaded each frame; off by default
+// elsewhere. QTMDVIEW_OPENGL=1 or QTMDVIEW_RASTER=1 decides it anyway, to compare.
+bool openGL();
+// the setting itself, and whether an environment variable overrides it
+bool openGLSetting();
+bool openGLForced();
+void setOpenGL(bool on);
 
 // The style and colours, to the running program; again after they change
 void apply();
