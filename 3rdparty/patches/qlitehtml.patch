@@ -39,21 +39,26 @@
      {
 --- a/qlitehtml/container_qpainter_p.h
 +++ b/qlitehtml/container_qpainter_p.h
-@@ -16,6 +16,7 @@
+@@ -16,6 +16,8 @@
  #include <QPixmap>
  #include <QPoint>
  #include <QRect>
 +#include <QSet>
++#include <QStaticText>
  #include <QString>
  #include <QVector>
  
-@@ -188,6 +189,20 @@
+@@ -188,6 +190,24 @@
      QObject m_animationContext;
      Selection m_selection;
      DocumentContainer::DataCallback m_dataCallback;
 +    // qtmdview: the style sheets the document has imported, each once: one that imports itself,
 +    // or two that import each other, would otherwise be read and parsed until the stack ends
 +    QSet<QUrl> m_importedCss;
++    // qtmdview: each run of text laid out once, by its font and its bytes: QPainter::drawText()
++    // laid it out again (itemized and shaped it) every time it was drawn, which was most of what
++    // a scroll cost on a phone
++    QHash<QPair<litehtml::uint_ptr, QByteArray>, QStaticText> m_texts;
 +
 +    // qtmdview: boxes that scroll (overflow: auto, as code blocks have it). litehtml keeps their
 +    // scroll position; drawing them needs their contents clipped (set_clip), and a scrollbar to
@@ -160,7 +165,39 @@
          }
      };
  
-@@ -802,8 +850,7 @@
+@@ -548,6 +596,7 @@
+ {
+     auto font = reinterpret_cast<Font *>(hFont);
+     delete font;
++    m_texts.clear();  // its runs of text, before another font gets its address
+ }
+ 
+ litehtml::pixel_t DocumentContainerPrivate::text_width(const char *text, litehtml::uint_ptr hFont)
+@@ -563,9 +612,21 @@
+                                          const litehtml::position &pos)
+ {
+     auto painter = toQPainter(hdc);
+-    painter->setFont(toQFont(hFont));
+     painter->setPen(toQColor(color));
+-    painter->drawText(toQRectF(pos), 0, QString::fromUtf8(text));
++    // at most this many runs kept, however long the document: then laid out anew as they come
++    static const qsizetype maxTexts = 50000;
++    const QPair<litehtml::uint_ptr, QByteArray> key(hFont, QByteArray(text));
++    auto it = m_texts.find(key);
++    if (it == m_texts.end()) {
++        if (m_texts.size() >= maxTexts)
++            m_texts.clear();
++        QStaticText staticText(QString::fromUtf8(text));
++        staticText.setTextFormat(Qt::PlainText);
++        staticText.prepare(painter->transform(), toQFont(hFont));
++        it = m_texts.insert(key, staticText);
++    }
++    painter->setFont(toQFont(hFont));
++    painter->drawStaticText(toQRectF(pos).topLeft(), it.value());
+ }
+ 
+ litehtml::pixel_t DocumentContainerPrivate::pt_to_px(float pt) const
+@@ -802,8 +863,7 @@
  
      int index = 0;
      bool inBody = false;
@@ -170,7 +207,7 @@
          m_index.elementToIndex.insert({current, index});
          if (!inBody)
              inBody = isInBody(current);
-@@ -817,7 +864,26 @@
+@@ -817,7 +877,26 @@
                  index += str.size();
              }
          }
@@ -198,7 +235,7 @@
      }
  }
  
-@@ -1081,22 +1147,99 @@
+@@ -1081,22 +1160,99 @@
      const QString urlString = actualUrl.toString(QUrl::None);
      const int lastSlash = urlString.lastIndexOf('/');
      baseurl = urlString.left(lastSlash).toStdString();
@@ -303,15 +340,16 @@
  }
  
  void DocumentContainerPrivate::get_viewport(litehtml::position &viewport) const
-@@ -1152,6 +1295,7 @@
+@@ -1152,6 +1308,8 @@
      d->m_pixmaps.clear();
      d->m_animations.clear();
      d->clearSelection();
 +    d->m_importedCss.clear();
++    d->m_texts.clear();
      d->m_document = litehtml::document::createFromString(data.constData(),
                                                           d.get(),
                                                           context->d->masterCss.toUtf8().constData());
-@@ -1181,6 +1325,8 @@
+@@ -1181,6 +1339,8 @@
      if (!d->m_document)
          return;
      d->m_document->render(width);
@@ -320,7 +358,7 @@
      d->updateSelection();
  }
  
-@@ -1189,7 +1335,111 @@
+@@ -1189,7 +1349,111 @@
      d->drawSelection(painter, clip);
      const QPoint pos = -d->m_scrollPosition;
      const litehtml::position clipRect(clip.x(), clip.y(), clip.width(), clip.height());
@@ -432,7 +470,7 @@
  }
  
  int DocumentContainer::documentWidth() const
-@@ -1226,6 +1476,43 @@
+@@ -1226,6 +1490,43 @@
      return 0;
  }
  

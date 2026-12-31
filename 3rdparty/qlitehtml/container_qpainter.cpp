@@ -596,6 +596,7 @@ void DocumentContainerPrivate::delete_font(litehtml::uint_ptr hFont)
 {
     auto font = reinterpret_cast<Font *>(hFont);
     delete font;
+    m_texts.clear();  // its runs of text, before another font gets its address
 }
 
 litehtml::pixel_t DocumentContainerPrivate::text_width(const char *text, litehtml::uint_ptr hFont)
@@ -611,9 +612,21 @@ void DocumentContainerPrivate::draw_text(litehtml::uint_ptr hdc,
                                          const litehtml::position &pos)
 {
     auto painter = toQPainter(hdc);
-    painter->setFont(toQFont(hFont));
     painter->setPen(toQColor(color));
-    painter->drawText(toQRectF(pos), 0, QString::fromUtf8(text));
+    // at most this many runs kept, however long the document: then laid out anew as they come
+    static const qsizetype maxTexts = 50000;
+    const QPair<litehtml::uint_ptr, QByteArray> key(hFont, QByteArray(text));
+    auto it = m_texts.find(key);
+    if (it == m_texts.end()) {
+        if (m_texts.size() >= maxTexts)
+            m_texts.clear();
+        QStaticText staticText(QString::fromUtf8(text));
+        staticText.setTextFormat(Qt::PlainText);
+        staticText.prepare(painter->transform(), toQFont(hFont));
+        it = m_texts.insert(key, staticText);
+    }
+    painter->setFont(toQFont(hFont));
+    painter->drawStaticText(toQRectF(pos).topLeft(), it.value());
 }
 
 litehtml::pixel_t DocumentContainerPrivate::pt_to_px(float pt) const
@@ -1296,6 +1309,7 @@ void DocumentContainer::setDocument(const QByteArray &data, DocumentContainerCon
     d->m_animations.clear();
     d->clearSelection();
     d->m_importedCss.clear();
+    d->m_texts.clear();
     d->m_document = litehtml::document::createFromString(data.constData(),
                                                          d.get(),
                                                          context->d->masterCss.toUtf8().constData());

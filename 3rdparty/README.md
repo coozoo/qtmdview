@@ -46,6 +46,9 @@ Each is small and worth offering upstream:
   * `scrollContentsBy()` moves the pixels already drawn and has only what comes into sight drawn.
     QAbstractScrollArea's own drew the whole page again for every step of a scroll: on a phone,
     most of a core while a finger moved it.
+  * Text is laid out once per run of text and font (`QStaticText`, kept by `DocumentContainer`
+    until the document or its fonts go): `QPainter::drawText()` itemized and shaped every run
+    again each time it was drawn.
 * `litehtml.patch`
   * Drawing skips blocks of the flow that lie wholly outside the part being drawn. litehtml walked
     the whole document for every repaint and every printed page; a PDF export was pages ×
