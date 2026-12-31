@@ -1,5 +1,9 @@
 #include "sourceeditor.h"
 
+#include "glsurface.h"
+#include "scrollindicator.h"
+
+#include <QAbstractTextDocumentLayout>
 #include <QPaintEvent>
 #include <QPainter>
 #include <QTextBlock>
@@ -44,8 +48,25 @@ QColor mix(const QColor &from, const QColor &to, double amount)
 
 SourceEditor::SourceEditor(QWidget *parent)
     : QPlainTextEdit(parent)
-    , m_lineNumberArea(new LineNumberArea(this))
+    , m_gl(GlSurface::enabled())
 {
+    if (m_gl) {
+        // both moving with a scroll, both drawn by OpenGL: while only such widgets change, nothing
+        // of the window's image is copied
+        setViewport(new GlSurface([this] { paintWhole(); }));
+        viewport()->setAutoFillBackground(false);
+        // QPlainTextEdit lays text out for the viewport it was made with, which setViewport()
+        // deleted: text laid out after that crashed
+        document()->documentLayout()->setPaintDevice(viewport());
+        m_lineNumberArea = new GlSurface(
+            [this] {
+                QPaintEvent whole(m_lineNumberArea->rect());
+                paintLineNumbers(&whole);
+            },
+            this);
+    } else {
+        m_lineNumberArea = new LineNumberArea(this);
+    }
     connect(this, &QPlainTextEdit::blockCountChanged, this, &SourceEditor::updateMargin);
     connect(this, &QPlainTextEdit::updateRequest, this, &SourceEditor::updateLineNumbers);
     // the cursor's line's number is drawn apart
@@ -85,8 +106,11 @@ void SourceEditor::updateMargin()
 
 void SourceEditor::updateLineNumbers(const QRect &rect, int dy)
 {
-    // scrolled: the numbers move with the text; else the part that changed is drawn again
-    if (dy != 0)
+    // scrolled: the numbers move with the text; else the part that changed is drawn again (by
+    // OpenGL: all of it, each time)
+    if (m_gl)
+        m_lineNumberArea->update();
+    else if (dy != 0)
         m_lineNumberArea->scroll(0, dy);
     else
         m_lineNumberArea->update(0, rect.y(), m_lineNumberArea->width(), rect.height());
@@ -118,6 +142,44 @@ void SourceEditor::paintLineNumbers(QPaintEvent *event)
         }
         block = block.next();
         top = bottom;
+    }
+}
+
+void SourceEditor::setScrollIndicator()
+{
+    if (m_gl && !m_indicator)
+        m_indicator = new ScrollIndicator(this);
+}
+
+bool SourceEditor::viewportEvent(QEvent *event)
+{
+    // an OpenGL viewport draws itself (paintWhole), also when Qt does not ask for it with a paint
+    // event (after a resize)
+    if (m_gl) {
+        if (event->type() == QEvent::Paint)
+            return false;
+        // the editor lays out for the new size, and the viewport makes its surface that size: the
+        // scroll area keeps a resize to itself, and the surface kept the size it was made with
+        if (event->type() == QEvent::Resize) {
+            QPlainTextEdit::viewportEvent(event);
+            return false;
+        }
+    }
+    return QPlainTextEdit::viewportEvent(event);
+}
+
+void SourceEditor::paintWhole()
+{
+    const QRect all = viewport()->rect();
+    {
+        QPainter painter(viewport());
+        painter.fillRect(all, viewport()->palette().color(QPalette::Base));
+    }
+    QPaintEvent whole(all);
+    QPlainTextEdit::paintEvent(&whole);
+    if (m_indicator) {
+        QPainter painter(viewport());
+        m_indicator->draw(&painter);
     }
 }
 

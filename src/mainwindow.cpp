@@ -1663,7 +1663,9 @@ void MainWindow::setupPhoneLayout()
     };
     keepShortcuts(menuBar()->actions());
     m_editMode = Mode::Source;  // the source alone, as the swipe brings it; Split is a tap away
-    m_view->setScrollIndicator(true);  // a finger scrolls the page; a bar beside it costs each step
+    // a finger scrolls the page itself; a scroll bar beside it costs each step
+    m_view->setScrollIndicator();
+    m_editor->setScrollIndicator();
     setContextMenuPolicy(Qt::NoContextMenu);  // no list of bars to hide
 
     // a line for a message while there is one, rather than the position and the counts

@@ -1,5 +1,8 @@
 #include "documentview.h"
 
+#include "glsurface.h"
+#include "scrollindicator.h"
+
 #include <QApplication>
 #include <QClipboard>
 #include <QDesktopServices>
@@ -11,7 +14,6 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMouseEvent>
-#include <QOpenGLWidget>
 #include <QPainter>
 #include <QPalette>
 #include <QScopedValueRollback>
@@ -22,35 +24,11 @@
 #include <cmath>
 #include <utility>
 
-// The view's viewport when OpenGL draws it: each drawing is the view's whole page
-class GlViewport : public QOpenGLWidget
-{
-public:
-    explicit GlViewport(DocumentView *view)
-        : QOpenGLWidget(view)
-        , m_view(view)
-    {
-    }
-
-protected:
-    void paintGL() override { m_view->paintWhole(); }
-
-private:
-    DocumentView *m_view;
-};
-
 namespace {
 
 const qint64 maxResourceSize = 64 * 1024 * 1024;
 const int wheelStep = 120;  // QWheelEvent's angle for one notch
 const int wheelPixels = 48;  // how far a code block scrolls sideways for one notch
-const int indicatorHoldMs = 700;  // the scroll indicator shown after the page stops
-const int indicatorFadeMs = 300;  // and then fading out
-const int indicatorWidth = 4;
-const int indicatorMargin = 2;  // from the page's edge
-const int indicatorMinLength = 24;
-const double indicatorAlpha = 0.45;  // of the text's colour
-const int fadeFrameMs = 16;
 // A scroll bar drawn with each step has the whole window's image copied each time (it is beside
 // the OpenGL page): drawn this often at most, the page itself moving with every step
 const int scrollBarFrameMs = 50;
@@ -80,31 +58,13 @@ const QString &cssTemplate()
 DocumentView::DocumentView(QWidget *parent)
     : QLiteHtmlWidget(parent)
 {
-    // Drawn by the GPU: a page drawn into the window's image went to the screen whole with every
-    // step of a scroll (on Android copied and uploaded as a texture each time); OpenGL draws it
-    // where it is shown. QTMDVIEW_RASTER=1 keeps the window's image, to compare.
-    if (!qEnvironmentVariableIsSet("QTMDVIEW_RASTER")) {
-        setViewport(new GlViewport(this));
-        // the scroll area has its viewport fill its background, which on an OpenGL viewport is a
-        // clear to the palette's window colour at every QPainter::begin(): litehtml's painter
-        // wiped the page's own background, past the end of a short document (paintWhole fills it)
+    if (GlSurface::enabled()) {
+        setViewport(new GlSurface([this] { paintWhole(); }));
+        // (litehtml's painter wiped the page's own background, past the end of a short document;
+        // paintWhole fills it)
         viewport()->setAutoFillBackground(false);
         m_glViewport = true;
     }
-    m_fadeTimer.setTimerType(Qt::PreciseTimer);
-    connect(&m_fadeTimer, &QTimer::timeout, this, [this] {
-        // held while the page moves, then a drawing for each frame of the fading, and one when gone
-        const qint64 elapsed = m_lastScroll.elapsed();
-        if (elapsed < indicatorHoldMs) {
-            m_fadeTimer.start(int(indicatorHoldMs - elapsed));
-            return;
-        }
-        if (elapsed > indicatorHoldMs + indicatorFadeMs)
-            m_fadeTimer.stop();
-        else
-            m_fadeTimer.setInterval(fadeFrameMs);
-        viewport()->update();
-    });
     if (m_glViewport) {
         // A step of a scroll is drawn; the bar is then left as it is (its updates off, from right
         // after it was drawn, when nothing is waiting to be drawn: a bar with its updates off is
@@ -528,7 +488,7 @@ void DocumentView::showEvent(QShowEvent *event)
 
 bool DocumentView::viewportEvent(QEvent *event)
 {
-    // an OpenGL viewport draws itself (GlViewport::paintGL), also when Qt does not ask for it
+    // an OpenGL viewport draws itself (paintWhole), also when Qt does not ask for it
     // with a paint event (after a resize)
     if (m_glViewport) {
         if (event->type() == QEvent::Paint)
@@ -552,9 +512,9 @@ void DocumentView::paintWhole()
     }
     QPaintEvent whole(all);
     QLiteHtmlWidget::paintEvent(&whole);
-    if (m_scrollIndicator) {
+    if (m_indicator) {
         QPainter painter(viewport());
-        drawScrollIndicator(&painter);
+        m_indicator->draw(&painter);
     }
 }
 
@@ -569,55 +529,10 @@ bool DocumentView::eventFilter(QObject *watched, QEvent *event)
     return QLiteHtmlWidget::eventFilter(watched, event);
 }
 
-void DocumentView::setScrollIndicator(bool on)
+void DocumentView::setScrollIndicator()
 {
-    on = on && m_glViewport;
-    if (on == m_scrollIndicator)
-        return;
-    m_scrollIndicator = on;
-    setVerticalScrollBarPolicy(on ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAsNeeded);
-    if (!on) {
-        m_fadeTimer.stop();
-        disconnect(m_scrolled);
-        return;
-    }
-    m_scrolled = connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
-        if (m_keepIndicator)
-            return;  // the page drawn again in the same place, not scrolled
-        m_lastScroll.start();
-        if (!m_fadeTimer.isActive())
-            m_fadeTimer.start(indicatorHoldMs);
-    });
-}
-
-double DocumentView::indicatorOpacity() const
-{
-    if (!m_lastScroll.isValid())
-        return 0;
-    const qint64 elapsed = m_lastScroll.elapsed();
-    if (elapsed <= indicatorHoldMs)
-        return 1;
-    return std::max(0.0, 1.0 - double(elapsed - indicatorHoldMs) / indicatorFadeMs);
-}
-
-void DocumentView::drawScrollIndicator(QPainter *painter) const
-{
-    const QScrollBar *bar = verticalScrollBar();
-    const double opacity = indicatorOpacity();
-    if (opacity <= 0 || bar->maximum() <= bar->minimum())
-        return;
-    const QRect page = viewport()->rect();
-    const double whole = double(bar->maximum() - bar->minimum() + bar->pageStep());
-    const int length = std::max(indicatorMinLength, int(page.height() * bar->pageStep() / whole));
-    const int top = int(double(page.height() - length) * (bar->value() - bar->minimum())
-                        / (bar->maximum() - bar->minimum()));
-    QColor color = palette().color(QPalette::Text);
-    color.setAlphaF(indicatorAlpha * opacity);
-    painter->setRenderHint(QPainter::Antialiasing);
-    painter->setPen(Qt::NoPen);
-    painter->setBrush(color);
-    const QRectF thumb(page.right() + 1 - indicatorMargin - indicatorWidth, top, indicatorWidth, length);
-    painter->drawRoundedRect(thumb, indicatorWidth / 2.0, indicatorWidth / 2.0);
+    if (m_glViewport && !m_indicator)
+        m_indicator = new ScrollIndicator(this, &m_keepIndicator);
 }
 
 void DocumentView::wheelEvent(QWheelEvent *event)

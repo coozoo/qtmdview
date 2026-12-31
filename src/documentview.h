@@ -5,10 +5,11 @@
 
 #include <qlitehtmlwidget.h>
 
-#include <QElapsedTimer>
 #include <QScrollBar>
 #include <QTimer>
 #include <QUrl>
+
+class ScrollIndicator;
 
 
 // The rendered document: Markdown made HTML and drawn by litehtml.
@@ -88,10 +89,9 @@ public:
 
     void copy();
 
-    // A thin bar drawn on the page while it scrolls, fading after, in place of the scroll bar (for
-    // a finger, which scrolls the page itself). Only where OpenGL draws the page: a scroll bar
-    // beside it, repainted with each step, has the whole window's image copied every time
-    void setScrollIndicator(bool on);
+    // a thin bar on the page while it scrolls, in place of the scroll bar (ScrollIndicator); only
+    // where OpenGL draws the page
+    void setScrollIndicator();
 
 signals:
     // drawn anew: the headings may have changed
@@ -119,18 +119,11 @@ protected:
     void keyPressEvent(QKeyEvent *event) override;
 
 private:
-    friend class GlViewport;
     // the whole viewport drawn, from its background up (an OpenGL viewport keeps nothing between
     // two drawings)
     void paintWhole();
     bool m_glViewport = false;  // drawn by OpenGL, not into the window's image
-    void drawScrollIndicator(QPainter *painter) const;
-    // how much of the indicator shows: 1 while scrolling, down to 0 as it fades
-    double indicatorOpacity() const;
-    bool m_scrollIndicator = false;
-    QElapsedTimer m_lastScroll;  // since the page last moved
-    QTimer m_fadeTimer;  // a drawing for each frame of the fading
-    QMetaObject::Connection m_scrolled;
+    ScrollIndicator *m_indicator = nullptr;
     bool m_keepIndicator = false;  // the scroll position set back after drawing, not scrolled
     // the scroll bar drawn at most once in this long while the page scrolls by other means
     QTimer m_barTimer;
