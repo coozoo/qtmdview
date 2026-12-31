@@ -19,6 +19,9 @@ public:
         : QWidget(editor)
         , m_editor(editor)
     {
+        // it fills its whole background: scrolled, the numbers drawn are moved, and only the line
+        // that comes into sight is drawn (a widget Qt cannot take for opaque is drawn whole)
+        setAttribute(Qt::WA_OpaquePaintEvent);
     }
 
     QSize sizeHint() const override { return {m_editor->lineNumberWidth(), 0}; }
@@ -67,9 +70,17 @@ int SourceEditor::lineNumberWidth() const
 
 void SourceEditor::updateMargin()
 {
-    setViewportMargins(lineNumberWidth(), 0, 0, 0);
+    // laid out again only for another width: doing it anyway, on every scroll, had the whole
+    // editor and the window under it painted again for each line it moved
+    const int width = lineNumberWidth();
+    if (width != m_margin) {
+        m_margin = width;
+        setViewportMargins(width, 0, 0, 0);
+    }
     const QRect area = contentsRect();
-    m_lineNumberArea->setGeometry(area.left(), area.top(), lineNumberWidth(), area.height());
+    const QRect column(area.left(), area.top(), width, area.height());
+    if (m_lineNumberArea->geometry() != column)
+        m_lineNumberArea->setGeometry(column);
 }
 
 void SourceEditor::updateLineNumbers(const QRect &rect, int dy)

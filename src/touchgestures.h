@@ -53,6 +53,10 @@ private:
     // the press held back, sent now as it was: the widget's click or selection starts with it
     void replayPress();
     void glide();
+    // the movement gathered since the last frame, scrolled at once
+    void flushPan();
+    // one screen refresh, in milliseconds
+    int frameMs() const;
 
     QAbstractScrollArea *m_area;
     ScrollBy m_scrollBy;
@@ -71,4 +75,9 @@ private:
     double m_velocity = 0;
     QTimer m_glideTimer;
     QElapsedTimer m_sinceGlideStep;
+    // A finger moves the page once a frame, however many moves the touch screen reports in it:
+    // each scroll moves the drawn window in memory, and a phone reports moves faster than it shows
+    // frames
+    int m_pendingDy = 0;
+    QTimer m_frameTimer;
 };

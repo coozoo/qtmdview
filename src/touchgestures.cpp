@@ -4,6 +4,7 @@
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QMouseEvent>
+#include <QScreen>
 #include <QStyleHints>
 
 #include <cmath>
@@ -11,7 +12,8 @@
 namespace {
 
 const int holdMs = 450;           // a press held this long without moving starts a selection
-const int glideStepMs = 16;
+const int minFrameMs = 4;         // a frame at most this often, whatever the screen says
+const int defaultFrameMs = 16;
 const double glideFriction = 0.0025;  // of the speed lost each millisecond of gliding
 const double minGlideVelocity = 0.05;  // pixels per millisecond: slower, the page stops
 const int stillMs = 120;          // the finger held this long before it is lifted: no glide
@@ -40,8 +42,11 @@ TouchGestures::TouchGestures(QAbstractScrollArea *area, ScrollBy scrollBy, Scrol
         m_state = State::Passing;
         replayPress();
     });
-    m_glideTimer.setInterval(glideStepMs);
+    m_glideTimer.setTimerType(Qt::PreciseTimer);
     connect(&m_glideTimer, &QTimer::timeout, this, &TouchGestures::glide);
+    m_frameTimer.setSingleShot(true);
+    m_frameTimer.setTimerType(Qt::PreciseTimer);
+    connect(&m_frameTimer, &QTimer::timeout, this, &TouchGestures::flushPan);
     area->viewport()->installEventFilter(this);
 }
 
@@ -64,6 +69,24 @@ void TouchGestures::stop()
     m_state = State::Idle;
     m_holdTimer.stop();
     m_glideTimer.stop();
+    m_frameTimer.stop();
+    m_pendingDy = 0;
+}
+
+int TouchGestures::frameMs() const
+{
+    const QScreen *screen = m_area->screen();
+    const qreal rate = screen ? screen->refreshRate() : 0;
+    return rate > 0 ? (std::max)(minFrameMs, int(std::lround(1000.0 / rate))) : defaultFrameMs;
+}
+
+void TouchGestures::flushPan()
+{
+    if (m_pendingDy != 0) {
+        const int dy = m_pendingDy;
+        m_pendingDy = 0;
+        m_scrollBy(dy);
+    }
 }
 
 bool TouchGestures::eventFilter(QObject *watched, QEvent *event)
@@ -126,13 +149,16 @@ void TouchGestures::move(const QPoint &pos)
             m_state = m_sideways && m_sideways(m_pressPos, -moved.x()) ? State::Sideways : State::Swiping;
         } else {
             m_state = State::Panning;
-            m_scrollBy(-moved.y());
+            m_pendingDy -= moved.y();
+            m_frameTimer.start(frameMs());
             m_sinceMove.start();
         }
         break;
     }
     case State::Panning: {
-        m_scrollBy(-delta.y());
+        m_pendingDy -= delta.y();
+        if (!m_frameTimer.isActive())
+            m_frameTimer.start(frameMs());
         const qint64 ms = (std::max)(qint64(1), m_sinceMove.restart());
         m_velocity = velocitySmoothing * (-delta.y() / double(ms)) + (1 - velocitySmoothing) * m_velocity;
         break;
@@ -162,10 +188,12 @@ bool TouchGestures::release(const QPoint &pos)
     case State::Passing:  // a selection ends in the widget, which has had its press
         return true;
     case State::Panning:
+        m_frameTimer.stop();
+        flushPan();  // to where the finger was lifted
         // a finger held still before it is lifted stops the page
         if (m_sinceMove.elapsed() < stillMs && std::abs(m_velocity) >= minGlideVelocity) {
             m_sinceGlideStep.start();
-            m_glideTimer.start();
+            m_glideTimer.start(frameMs());
         }
         break;
     case State::Swiping: {

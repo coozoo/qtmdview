@@ -670,6 +670,11 @@ void QLiteHtmlWidget::paintEvent(QPaintEvent *event)
     d->documentContainer.draw(&p, toVirtual(event->rect()));
 }
 
+void QLiteHtmlWidget::scrollContentsBy(int dx, int dy)
+{
+    viewport()->scroll(dx, dy);
+}
+
 void QLiteHtmlWidget::resizeEvent(QResizeEvent *event)
 {
     withFixedTextPosition([this, event] {

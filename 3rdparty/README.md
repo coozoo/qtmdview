@@ -43,6 +43,9 @@ Each is small and worth offering upstream:
   * `selectionAnchor()`: where the selection starts or ends, as an attribute of the nearest
     element around it (the view's runs of text carry their place in the source, `data-src`) and
     the characters from that element's start; the source then selects exactly what the view did.
+  * `scrollContentsBy()` moves the pixels already drawn and has only what comes into sight drawn.
+    QAbstractScrollArea's own drew the whole page again for every step of a scroll: on a phone,
+    most of a core while a finger moved it.
 * `litehtml.patch`
   * Drawing skips blocks of the flow that lie wholly outside the part being drawn. litehtml walked
     the whole document for every repaint and every printed page; a PDF export was pages ×

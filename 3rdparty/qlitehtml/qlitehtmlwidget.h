@@ -87,6 +87,8 @@ protected:
     void contextMenuEvent(QContextMenuEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
     bool viewportEvent(QEvent *event) override;
+    // qtmdview: the pixels already drawn moved, only what comes into sight drawn
+    void scrollContentsBy(int dx, int dy) override;
 
 private:
     void updateHightlightedLink();

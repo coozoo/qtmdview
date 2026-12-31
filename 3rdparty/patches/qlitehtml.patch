@@ -508,6 +508,15 @@
  
      using ResourceHandler = std::function<QByteArray(QUrl)>;
      void setResourceHandler(const ResourceHandler &handler);
+@@ -71,6 +87,8 @@
+     void contextMenuEvent(QContextMenuEvent *event) override;
+     void keyPressEvent(QKeyEvent *event) override;
+     bool viewportEvent(QEvent *event) override;
++    // qtmdview: the pixels already drawn moved, only what comes into sight drawn
++    void scrollContentsBy(int dx, int dy) override;
+ 
+ private:
+     void updateHightlightedLink();
 --- a/qlitehtml/qlitehtmlwidget.cpp
 +++ b/qlitehtml/qlitehtmlwidget.cpp
 @@ -565,6 +565,48 @@
@@ -559,3 +568,15 @@
  void QLiteHtmlWidget::setResourceHandler(const QLiteHtmlWidget::ResourceHandler &handler)
  {
      d->documentContainer.setDataCallback(handler);
+@@ -628,6 +670,11 @@
+     d->documentContainer.draw(&p, toVirtual(event->rect()));
+ }
+ 
++void QLiteHtmlWidget::scrollContentsBy(int dx, int dy)
++{
++    viewport()->scroll(dx, dy);
++}
++
+ void QLiteHtmlWidget::resizeEvent(QResizeEvent *event)
+ {
+     withFixedTextPosition([this, event] {

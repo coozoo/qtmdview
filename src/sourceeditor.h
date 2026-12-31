@@ -27,4 +27,5 @@ private:
 
     QWidget *m_lineNumberArea = nullptr;
     bool m_lineNumbers = true;
+    int m_margin = -1;  // the column's width as laid out last
 };
