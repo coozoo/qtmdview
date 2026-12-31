@@ -5,12 +5,16 @@
 
 #include <qlitehtmlwidget.h>
 
-#include <QHash>
-#include <QImage>
 #include <QScrollBar>
 #include <QTimer>
 #include <QUrl>
 
+#include <map>
+#include <memory>
+#include <vector>
+
+class QOpenGLTexture;
+class QOpenGLTextureBlitter;
 class ScrollIndicator;
 
 
@@ -29,6 +33,7 @@ public:
     static constexpr double zoomStep = 1.1;
 
     explicit DocumentView(QWidget *parent = nullptr);
+    ~DocumentView() override;
 
     // `file` is where relative links and pictures are found; the place in the document is kept
     // when it is the one shown already
@@ -133,12 +138,18 @@ private:
     bool m_glViewport = false;  // drawn by OpenGL, not into the window's image
     ScrollIndicator *m_indicator = nullptr;
 
-    // The page drawn by OpenGL is drawn in strips kept as pictures (tiles): a scroll puts those
-    // drawn already on the screen (the GPU keeps their textures), and draws only those coming into
-    // sight; a change draws again those it touches. Those out of reach are let go, so that what is
-    // kept is a few screens' worth, however long the document.
-    QImage drawTile(int index, qreal scale) const;
-    QHash<int, QImage> m_tiles;  // by their place down the page, in tileHeight steps
+    // The page drawn by OpenGL is drawn in strips kept as textures (tiles): a scroll puts those
+    // drawn already on the screen, and draws only those coming into sight; a change draws again
+    // those it touches. Those out of reach are let go, so that what is kept is a little more than
+    // a screen's worth, however long the document. Each is drawn into a picture, uploaded, and the
+    // picture let go: the GPU's copy is the only one.
+    std::unique_ptr<QOpenGLTexture> drawTile(int index, qreal scale) const;
+    std::map<int, std::unique_ptr<QOpenGLTexture>> m_tiles;  // by their place, in tileHeight steps
+    // tiles let go outside a drawing (no OpenGL context then), deleted at the next
+    std::vector<std::unique_ptr<QOpenGLTexture>> m_staleTiles;
+    void dropTile(std::map<int, std::unique_ptr<QOpenGLTexture>>::iterator tile);
+    void dropTiles();
+    std::unique_ptr<QOpenGLTextureBlitter> m_blitter;
     // what they were drawn for: another width, scale (device pixels) or sideways scroll draws all
     // of them again
     int m_tilesWidth = 0;

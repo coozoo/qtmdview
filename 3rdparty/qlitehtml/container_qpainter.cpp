@@ -616,7 +616,8 @@ void DocumentContainerPrivate::draw_text(litehtml::uint_ptr hdc,
     auto painter = toQPainter(hdc);
     painter->setPen(toQColor(color));
     // at most this many runs kept, however long the document: then laid out anew as they come
-    static const qsizetype maxTexts = 50000;
+    // (a few screens' worth: the page drawn in tiles, a run is drawn again only with its tile)
+    static const qsizetype maxTexts = 4000;
     const QFont font = toQFont(hFont);
     painter->setFont(font);
     // looked up by the bytes where they are; copied only into a key that is kept

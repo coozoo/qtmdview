@@ -194,7 +194,7 @@
  }
  
  litehtml::pixel_t DocumentContainerPrivate::text_width(const char *text, litehtml::uint_ptr hFont)
-@@ -563,9 +614,26 @@
+@@ -563,9 +614,27 @@
                                           const litehtml::position &pos)
  {
      auto painter = toQPainter(hdc);
@@ -202,7 +202,8 @@
      painter->setPen(toQColor(color));
 -    painter->drawText(toQRectF(pos), 0, QString::fromUtf8(text));
 +    // at most this many runs kept, however long the document: then laid out anew as they come
-+    static const qsizetype maxTexts = 50000;
++    // (a few screens' worth: the page drawn in tiles, a run is drawn again only with its tile)
++    static const qsizetype maxTexts = 4000;
 +    const QFont font = toQFont(hFont);
 +    painter->setFont(font);
 +    // looked up by the bytes where they are; copied only into a key that is kept
@@ -223,7 +224,7 @@
  }
  
  litehtml::pixel_t DocumentContainerPrivate::pt_to_px(float pt) const
-@@ -802,8 +870,7 @@
+@@ -802,8 +871,7 @@
  
      int index = 0;
      bool inBody = false;
@@ -233,7 +234,7 @@
          m_index.elementToIndex.insert({current, index});
          if (!inBody)
              inBody = isInBody(current);
-@@ -817,7 +884,26 @@
+@@ -817,7 +885,26 @@
                  index += str.size();
              }
          }
@@ -261,7 +262,7 @@
      }
  }
  
-@@ -1081,22 +1167,99 @@
+@@ -1081,22 +1168,99 @@
      const QString urlString = actualUrl.toString(QUrl::None);
      const int lastSlash = urlString.lastIndexOf('/');
      baseurl = urlString.left(lastSlash).toStdString();
@@ -366,7 +367,7 @@
  }
  
  void DocumentContainerPrivate::get_viewport(litehtml::position &viewport) const
-@@ -1152,6 +1315,8 @@
+@@ -1152,6 +1316,8 @@
      d->m_pixmaps.clear();
      d->m_animations.clear();
      d->clearSelection();
@@ -375,7 +376,7 @@
      d->m_document = litehtml::document::createFromString(data.constData(),
                                                           d.get(),
                                                           context->d->masterCss.toUtf8().constData());
-@@ -1181,6 +1346,8 @@
+@@ -1181,6 +1347,8 @@
      if (!d->m_document)
          return;
      d->m_document->render(width);
@@ -384,7 +385,7 @@
      d->updateSelection();
  }
  
-@@ -1189,7 +1356,111 @@
+@@ -1189,7 +1357,111 @@
      d->drawSelection(painter, clip);
      const QPoint pos = -d->m_scrollPosition;
      const litehtml::position clipRect(clip.x(), clip.y(), clip.width(), clip.height());
@@ -496,7 +497,7 @@
  }
  
  int DocumentContainer::documentWidth() const
-@@ -1226,6 +1497,43 @@
+@@ -1226,6 +1498,43 @@
      return 0;
  }
  

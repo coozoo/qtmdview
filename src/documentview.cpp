@@ -14,6 +14,11 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMouseEvent>
+#include <QOpenGLContext>
+#include <QOpenGLFunctions>
+#include <QOpenGLTexture>
+#include <QOpenGLTextureBlitter>
+#include <QOpenGLWidget>
 #include <QPainter>
 #include <QPalette>
 #include <QScopedValueRollback>
@@ -29,7 +34,7 @@ namespace {
 const qint64 maxResourceSize = 64 * 1024 * 1024;
 const int wheelStep = 120;  // QWheelEvent's angle for one notch
 const int wheelPixels = 48;  // how far a code block scrolls sideways for one notch
-const int tileHeight = 256;  // in the viewport's pixels
+const int tileHeight = 128;  // in the viewport's pixels
 const int tilesKeptAround = 1;  // above and below those in sight
 
 // A scroll bar drawn with each step has the whole window's image copied each time (it is beside
@@ -511,6 +516,7 @@ void DocumentView::paintWhole()
     const QRect all = viewport()->rect();
     const qreal scale = viewport()->devicePixelRatioF();
     const int scrollX = horizontalScrollBar()->value();
+    m_staleTiles.clear();  // (the context is current now)
     if (all.width() != m_tilesWidth || scale != m_tilesScale || scrollX != m_tilesScrollX) {
         m_tiles.clear();
         m_tilesWidth = all.width();
@@ -521,45 +527,85 @@ void DocumentView::paintWhole()
     const double top = std::round(verticalScrollBar()->value() * zoomFactor() * scale) / scale;
     // in a pinch, the part of the page shown about its centre, larger or smaller
     const double pinch = m_pinchFactor;
-    const double centerY = m_pinchCenter.y();
-    const int first = (std::max)(0, int((top + centerY - centerY / pinch) / tileHeight));
-    const int last = int((top + centerY + (all.height() - centerY) / pinch) / tileHeight);
+    const QPointF center = m_pinchCenter;
+    const int first = (std::max)(0, int((top + center.y() - center.y() / pinch) / tileHeight));
+    const int last = int((top + center.y() + (all.height() - center.y()) / pinch) / tileHeight);
     for (auto it = m_tiles.begin(); it != m_tiles.end();) {
-        if (it.key() < first - tilesKeptAround || it.key() > last + tilesKeptAround)
+        if (it->first < first - tilesKeptAround || it->first > last + tilesKeptAround)
             it = m_tiles.erase(it);
         else
             ++it;
     }
-    QPainter painter(viewport());
-    if (pinch != 1) {
-        painter.fillRect(all, viewport()->palette().color(QPalette::Base));
-        painter.save();
-        painter.translate(m_pinchCenter);
-        painter.scale(pinch, pinch);
-        painter.translate(-m_pinchCenter);
-        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+
+    QOpenGLFunctions *gl = QOpenGLContext::currentContext()->functions();
+    const QColor base = viewport()->palette().color(QPalette::Base);
+    gl->glClearColor(base.redF(), base.greenF(), base.blueF(), 1);
+    gl->glClear(GL_COLOR_BUFFER_BIT);
+    gl->glDisable(GL_BLEND);
+    if (!m_blitter) {
+        m_blitter = std::make_unique<QOpenGLTextureBlitter>();
+        m_blitter->create();
     }
+    const QRect target(QPoint(), all.size() * scale);
+    m_blitter->bind();
     for (int index = first; index <= last; ++index) {
         auto it = m_tiles.find(index);
         if (it == m_tiles.end())
-            it = m_tiles.insert(index, drawTile(index, scale));
-        painter.drawImage(QPointF(0, index * tileHeight - top), it.value());
+            it = m_tiles.emplace(index, drawTile(index, scale)).first;
+        // where it goes, made larger about the pinch's centre, in device pixels
+        const QRectF place(0, index * tileHeight - top, all.width(), tileHeight);
+        const QRectF shown((place.topLeft() - center) * pinch + center, place.size() * pinch);
+        const QRectF device(shown.topLeft() * scale, shown.size() * scale);
+        m_blitter->blit(it->second->textureId(), QOpenGLTextureBlitter::targetTransform(device, target),
+                        QOpenGLTextureBlitter::OriginTopLeft);
     }
-    if (pinch != 1)
-        painter.restore();
-    if (m_indicator)
+    m_blitter->release();
+
+    if (m_indicator) {
+        QPainter painter(viewport());
         m_indicator->draw(&painter);
+    }
 }
 
-QImage DocumentView::drawTile(int index, qreal scale) const
+std::unique_ptr<QOpenGLTexture> DocumentView::drawTile(int index, qreal scale) const
 {
     // opaque: text drawn on it can be antialiased by subpixels where the system does that
     QImage tile(QSize(viewport()->width(), tileHeight) * scale, QImage::Format_RGB32);
     tile.setDevicePixelRatio(scale);
     tile.fill(viewport()->palette().color(QPalette::Base));
-    QPainter painter(&tile);
-    const_cast<DocumentView *>(this)->drawPage(&painter, index * tileHeight, tileHeight);
-    return tile;
+    {
+        QPainter painter(&tile);
+        const_cast<DocumentView *>(this)->drawPage(&painter, index * tileHeight, tileHeight);
+    }
+    auto texture = std::make_unique<QOpenGLTexture>(tile, QOpenGLTexture::DontGenerateMipMaps);
+    texture->setMinMagFilters(QOpenGLTexture::Linear, QOpenGLTexture::Linear);
+    texture->setWrapMode(QOpenGLTexture::ClampToEdge);
+    return texture;
+}
+
+void DocumentView::dropTile(std::map<int, std::unique_ptr<QOpenGLTexture>>::iterator tile)
+{
+    m_staleTiles.push_back(std::move(tile->second));
+    m_tiles.erase(tile);
+}
+
+void DocumentView::dropTiles()
+{
+    while (!m_tiles.empty())
+        dropTile(m_tiles.begin());
+}
+
+DocumentView::~DocumentView()
+{
+    // textures go with their context current
+    if (m_glViewport) {
+        auto *surface = static_cast<QOpenGLWidget *>(viewport());
+        surface->makeCurrent();
+        m_tiles.clear();
+        m_staleTiles.clear();
+        m_blitter.reset();
+        surface->doneCurrent();
+    }
 }
 
 void DocumentView::pinch(double factor, const QPoint &center, bool done)
@@ -591,13 +637,13 @@ void DocumentView::updateViewport(const QRect &rect)
     // the tiles under what changed drawn again
     if (m_glViewport) {
         if (rect.isNull()) {
-            m_tiles.clear();
+            dropTiles();
         } else {
             const double top = verticalScrollBar()->value() * zoomFactor();
             const int first = int((rect.top() - 1 + top) / tileHeight);
             const int last = int((rect.bottom() + 1 + top) / tileHeight);
-            for (int index = first; index <= last; ++index)
-                m_tiles.remove(index);
+            for (auto it = m_tiles.lower_bound(first); it != m_tiles.end() && it->first <= last;)
+                dropTile(it++);
         }
     }
     QLiteHtmlWidget::updateViewport(rect);
