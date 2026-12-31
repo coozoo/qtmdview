@@ -21,6 +21,9 @@
         android:icon="@drawable/icon"
         android:allowBackup="true"
         android:fullBackupOnly="false">
+        <!-- simpleperf and heapprofd over adb may look at where the time and the memory go (not
+             debuggable for that) -->
+        <profileable android:shell="true" />
         <!-- Qt's activity, keeping the newest intent: a file opened while the program runs comes
              to the same window (singleTop), see android/src -->
         <activity
@@ -28,6 +31,7 @@
             android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|layoutDirection|locale|fontScale|keyboard|keyboardHidden|navigation|mcc|mnc|density"
             android:label="Qt Markdown View"
             android:launchMode="singleTop"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
             android:screenOrientation="unspecified"
             android:windowSoftInputMode="adjustResize"
             android:exported="true">
