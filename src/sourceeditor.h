@@ -31,6 +31,12 @@ public:
     void setPixelShift(int pixels);
     int pixelShift() const { return m_shift; }
 
+    // Places for the input method (Android's selection handles, its cursor) in the editor's own
+    // coordinates, as it asks for them: QPlainTextEdit gives them in its viewport's, which the
+    // line numbers' column puts further right (the handles were that far off the selection)
+    QVariant inputMethodQuery(Qt::InputMethodQuery query) const override;
+    Q_INVOKABLE QVariant inputMethodQuery(Qt::InputMethodQuery query, QVariant argument) const;
+
 protected:
     void resizeEvent(QResizeEvent *event) override;
     void changeEvent(QEvent *event) override;

@@ -158,6 +158,55 @@ void SourceEditor::zoomBy(double factor)
     setFont(larger);
 }
 
+QVariant SourceEditor::inputMethodQuery(Qt::InputMethodQuery query) const
+{
+    return inputMethodQuery(query, QVariant());
+}
+
+QVariant SourceEditor::inputMethodQuery(Qt::InputMethodQuery query, QVariant argument) const
+{
+    switch (query) {
+    case Qt::ImEnabled:
+    case Qt::ImHints:
+    case Qt::ImInputItemClipRectangle:  // the editor's own, already
+    case Qt::ImReadOnly:
+        return QPlainTextEdit::inputMethodQuery(query, argument);
+    default:
+        break;
+    }
+    // the viewport's place in the editor, the text drawn shifted in it
+    const QPoint offset = viewport()->pos() - QPoint(0, m_shift);
+    switch (argument.userType()) {
+    case QMetaType::QRectF:
+        argument = argument.toRectF().translated(-offset);
+        break;
+    case QMetaType::QPointF:
+        argument = argument.toPointF() - offset;
+        break;
+    case QMetaType::QRect:
+        argument = argument.toRect().translated(-offset);
+        break;
+    case QMetaType::QPoint:
+        argument = argument.toPoint() - offset;
+        break;
+    default:
+        break;
+    }
+    const QVariant v = QPlainTextEdit::inputMethodQuery(query, argument);
+    switch (v.userType()) {
+    case QMetaType::QRectF:
+        return v.toRectF().translated(offset);
+    case QMetaType::QPointF:
+        return v.toPointF() + offset;
+    case QMetaType::QRect:
+        return v.toRect().translated(offset);
+    case QMetaType::QPoint:
+        return v.toPoint() + offset;
+    default:
+        return v;
+    }
+}
+
 void SourceEditor::setScrollIndicator()
 {
     if (m_gl && !m_indicator)
