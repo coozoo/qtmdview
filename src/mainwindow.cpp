@@ -213,15 +213,29 @@ MainWindow::MainWindow(QWidget *parent)
         },
         [this](const QPoint &pos, int dx) { return m_view->scrollBoxAt(pos, dx); });
     m_editorGestures = new TouchGestures(m_editor, [this](int dy) {
-        m_editorPan += double(dy) / m_editor->fontMetrics().lineSpacing();
-        const int lines = int(m_editorPan);
-        m_editorPan -= lines;
-        if (lines == 0)
-            return true;
+        // whole lines scrolled, the rest of a line shown as a shift of the drawn text
+        const int lineHeight = m_editor->fontMetrics().lineSpacing();
         QScrollBar *bar = m_editor->verticalScrollBar();
         const int before = bar->value();
+        m_editorPan += double(dy) / lineHeight;
+        const int lines = int(std::floor(m_editorPan));
         bar->setValue(before + lines);
-        return bar->value() != before;
+        m_editorPan -= lines;
+        // at an end, no further
+        if (bar->value() != before + lines || (bar->value() == bar->maximum() && m_editorPan > 0))
+            m_editorPan = 0;
+        m_editor->setPixelShift(int(std::lround(m_editorPan * lineHeight)));
+        if (lines == 0)
+            syncViewToEditor();  // (else the scroll bar's change did)
+        return bar->value() != before || m_editorPan != 0;
+    });
+    // stopped: on a whole line, so that a tap goes where it is seen
+    connect(m_editorGestures, &TouchGestures::settled, this, [this] {
+        if (m_editorPan >= 0.5)
+            m_editor->verticalScrollBar()->setValue(m_editor->verticalScrollBar()->value() + 1);
+        m_editorPan = 0;
+        m_editor->setPixelShift(0);
+        syncViewToEditor();
     });
     // two fingers: the page follows them as they move; the source, with its lines laid out
     // again, once they are lifted
@@ -963,7 +977,8 @@ double MainWindow::editorTopLine() const
     const QTextBlock block = m_editor->document()->findBlockByLineNumber(value);
     if (!block.isValid())
         return 0;
-    return block.blockNumber() + double(value - block.firstLineNumber()) / (std::max)(block.lineCount(), 1);
+    // with the part of a line a finger has moved it
+    return block.blockNumber() + (value - block.firstLineNumber() + m_editorPan) / (std::max)(block.lineCount(), 1);
 }
 
 void MainWindow::setEditorTopLine(double line)
@@ -972,6 +987,8 @@ void MainWindow::setEditorTopLine(double line)
     if (!block.isValid())
         return;
     const double fraction = line - block.blockNumber();
+    m_editorPan = 0;
+    m_editor->setPixelShift(0);
     m_editor->verticalScrollBar()->setValue(block.firstLineNumber() + qRound(fraction * (std::max)(block.lineCount(), 1)));
 }
 

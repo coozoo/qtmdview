@@ -24,9 +24,24 @@ public:
     // QTMDVIEW_RASTER=1 keeps the window's image, to compare
     static bool enabled() { return !qEnvironmentVariableIsSet("QTMDVIEW_RASTER"); }
 
+    // all that is painted on it drawn this many pixels higher (for what scrolls by whole steps,
+    // to follow a finger between them)
+    void setShift(int pixels) { m_shift = pixels; }
+    int shift() const { return m_shift; }
+
 protected:
     void paintGL() override { m_paint(); }
+    // every QPainter on it is moved by the offset given here (QOpenGLWidget's own sends them to
+    // its framebuffer)
+    QPaintDevice *redirected(QPoint *offset) const override
+    {
+        QPaintDevice *device = QOpenGLWidget::redirected(offset);
+        if (device && offset)
+            *offset += QPoint(0, m_shift);
+        return device;
+    }
 
 private:
     std::function<void()> m_paint;
+    int m_shift = 0;
 };

@@ -38,6 +38,8 @@ public:
 signals:
     // a swipe: the finger went to the left, or to the right
     void swiped(bool towardsLeft);
+    // the page has stopped: lifted without a glide, or the glide over
+    void settled();
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;

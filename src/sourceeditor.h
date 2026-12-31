@@ -26,6 +26,11 @@ public:
     // the text larger by `factor` (its font's size), within a readable range
     void zoomBy(double factor);
 
+    // The text and its line numbers drawn this many pixels higher, less than a line: the editor
+    // scrolls by lines, a finger by pixels. Only where OpenGL draws them; 0 when it stops.
+    void setPixelShift(int pixels);
+    int pixelShift() const { return m_shift; }
+
 protected:
     void resizeEvent(QResizeEvent *event) override;
     void changeEvent(QEvent *event) override;
@@ -43,6 +48,7 @@ private:
     // the text and its line numbers drawn by OpenGL, not into the window's image (GlSurface)
     bool m_gl = false;
     ScrollIndicator *m_indicator = nullptr;
+    int m_shift = 0;
     bool m_lineNumbers = true;
     int m_margin = -1;  // the column's width as laid out last
 };

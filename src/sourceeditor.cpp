@@ -62,7 +62,8 @@ SourceEditor::SourceEditor(QWidget *parent)
         document()->documentLayout()->setPaintDevice(viewport());
         m_lineNumberArea = new GlSurface(
             [this] {
-                QPaintEvent whole(m_lineNumberArea->rect());
+                // with the line below, which comes into sight when shifted
+                QPaintEvent whole(m_lineNumberArea->rect().adjusted(0, 0, 0, m_shift));
                 paintLineNumbers(&whole);
             },
             this);
@@ -182,7 +183,8 @@ bool SourceEditor::viewportEvent(QEvent *event)
 
 void SourceEditor::paintWhole()
 {
-    const QRect all = viewport()->rect();
+    // shifted: with the line below, which comes into sight
+    const QRect all = viewport()->rect().adjusted(0, 0, 0, m_shift);
     {
         QPainter painter(viewport());
         painter.fillRect(all, viewport()->palette().color(QPalette::Base));
@@ -191,7 +193,19 @@ void SourceEditor::paintWhole()
     QPlainTextEdit::paintEvent(&whole);
     if (m_indicator) {
         QPainter painter(viewport());
+        painter.translate(0, m_shift);  // where it is, not with the text
         m_indicator->draw(&painter);
+    }
+}
+
+void SourceEditor::setPixelShift(int pixels)
+{
+    if (!m_gl || pixels == m_shift)
+        return;
+    m_shift = pixels;
+    for (QWidget *surface : {viewport(), m_lineNumberArea}) {
+        static_cast<GlSurface *>(surface)->setShift(pixels);
+        surface->update();
     }
 }
 

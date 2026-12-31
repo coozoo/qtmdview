@@ -252,8 +252,10 @@ bool TouchGestures::release(const QPoint &pos)
     case State::Pressed:
         // a tap: the press it began with, then the release as it comes; a tap that stopped a
         // gliding page only stopped it
-        if (m_stoppedGlide)
+        if (m_stoppedGlide) {
+            emit settled();
             return false;
+        }
         replayPress();
         return true;
     case State::Passing:  // a selection ends in the widget, which has had its press
@@ -265,6 +267,8 @@ bool TouchGestures::release(const QPoint &pos)
         if (m_sinceMove.elapsed() < stillMs && std::abs(m_velocity) >= minGlideVelocity) {
             m_sinceGlideStep.start();
             m_glideTimer.start(frameMs());
+        } else {
+            emit settled();
         }
         break;
     case State::Swiping: {
@@ -294,6 +298,8 @@ void TouchGestures::glide()
     const qint64 ms = (std::max)(qint64(1), m_sinceGlideStep.restart());
     const int step = int(std::lround(m_velocity * double(ms)));
     m_velocity *= std::pow(1 - glideFriction, double(ms));
-    if ((step != 0 && !m_scrollBy(step)) || std::abs(m_velocity) < minGlideVelocity)
+    if ((step != 0 && !m_scrollBy(step)) || std::abs(m_velocity) < minGlideVelocity) {
         m_glideTimer.stop();
+        emit settled();
+    }
 }
