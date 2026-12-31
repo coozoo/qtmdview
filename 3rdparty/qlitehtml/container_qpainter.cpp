@@ -843,19 +843,47 @@ void DocumentContainerPrivate::get_image_size(const char *src,
     sz.height = pm.height();
 }
 
+// qtmdview: how the selection is mixed (drawSelection): the highlight's share in it, lowered in
+// steps until the text has this contrast over it (the WCAG ratio; 7 is its stricter level)
+static const int maxSelectionSteps = 8;  // 0.4
+static const int minSelectionSteps = 2;  // 0.1
+static const double selectionShareStep = 0.05;
+static const double selectionContrast = 7;
+
+// WCAG's relative luminance of a colour, and the contrast of two
+static double relativeLuminance(const QColor &color)
+{
+    const auto linear = [](double c) { return c <= 0.03928 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4); };
+    return 0.2126 * linear(color.redF()) + 0.7152 * linear(color.greenF()) + 0.0722 * linear(color.blueF());
+}
+
+static double contrast(double a, double b)
+{
+    return ((std::max)(a, b) + 0.05) / ((std::min)(a, b) + 0.05);
+}
+
 void DocumentContainerPrivate::drawSelection(QPainter *painter, const QRect &clip) const
 {
     painter->save();
     painter->setClipRect(clip, Qt::IntersectClip);
-    // qtmdview: the highlight toward the page's own colour. The text keeps its colour over the
-    // selection: a light highlight under a dark theme's light text (Android's) left it unreadable.
+    // qtmdview: the highlight mixed into the page's own colour, as much of it as leaves the text
+    // (which keeps its colour over the selection) well readable: a light highlight under a dark
+    // theme's light text (Android's) left it hard to read
     const QPalette palette = m_paletteCallback();
     const QColor base = palette.color(QPalette::Base);
     const QColor highlight = palette.color(QPalette::Highlight);
-    const double share = 0.4;  // of the highlight
-    const QColor fill = QColor::fromRgbF(base.redF() + (highlight.redF() - base.redF()) * share,
-                                         base.greenF() + (highlight.greenF() - base.greenF()) * share,
-                                         base.blueF() + (highlight.blueF() - base.blueF()) * share);
+    const double textLuminance = relativeLuminance(palette.color(QPalette::Text));
+    const auto mixed = [&](double share) {
+        return QColor::fromRgbF(base.redF() + (highlight.redF() - base.redF()) * share,
+                                base.greenF() + (highlight.greenF() - base.greenF()) * share,
+                                base.blueF() + (highlight.blueF() - base.blueF()) * share);
+    };
+    QColor fill;
+    for (int steps = maxSelectionSteps; steps >= minSelectionSteps; --steps) {
+        fill = mixed(steps * selectionShareStep);
+        if (contrast(textLuminance, relativeLuminance(fill)) >= selectionContrast)
+            break;
+    }
     for (const QRectF &r : m_selection.selection) {
         const QRectF clientRect = r.translated(-m_scrollPosition.x(), -m_scrollPosition.y());
         painter->fillRect(clientRect, fill);
