@@ -1,11 +1,13 @@
 #include "mainwindow.h"
 
+#include "contentspanel.h"
 #include "contentsview.h"
 #include "documentview.h"
 #include "markdownhighlighter.h"
 #include "pdfexport.h"
 #include "preferencesdialog.h"
 #include "sourceeditor.h"
+#include "touchgestures.h"
 
 #include <QAction>
 #include <QActionGroup>
@@ -19,18 +21,23 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFontDatabase>
+#include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QPainter>
 #include <QPlainTextEdit>
 #include <QRegularExpression>
+#include <QScroller>
 #include <QScrollBar>
 #include <QSettings>
 #include <QSplitter>
 #include <QStatusBar>
+#include <QStyleHints>
 #include <QTextBlock>
 #include <QToolBar>
 #include <QToolButton>
@@ -38,6 +45,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 
 namespace {
 
@@ -48,6 +56,13 @@ const int findMessageMs = 4000;
 const int longMessageMs = 8000;
 const int diskSettleMs = 100;    // after a change on disk, before the file is read
 const QSize defaultWindowSize(1100, 800);
+const QSize phoneWindowSize(400, 820);  // the phone's layout tried on the desktop
+const int barPullDistances = 3;  // a pull from the phone's bar this many drag distances long
+#ifdef Q_OS_ANDROID
+bool phoneAsked = true;
+#else
+bool phoneAsked = false;
+#endif
 const char repositoryUrl[] = "https://github.com/coozoo/qtmdview";
 const char issuesUrl[] = "https://github.com/coozoo/qtmdview/issues";
 // the README's section, not a fund itself: a link in a binary can be swapped by whoever
@@ -85,9 +100,59 @@ Enum enumSetting(const QSettings &settings, const QString &key, Enum fallback, E
     return ok && value >= 0 && value <= int(last) ? Enum(value) : fallback;
 }
 
+// A file's name to show. An Android document's is the name Android gives it where Qt has one,
+// else the end of its address (a document id, often the name)
+QString displayName(const QString &path)
+{
+    const QString name = QFileInfo(path).fileName();
+    if (!TextFile::isDocumentUri(path))
+        return name;
+    const QString decoded = QUrl::fromPercentEncoding(name.toUtf8());
+    return decoded.mid((std::max)(decoded.lastIndexOf(u'/'), decoded.lastIndexOf(u':')) + 1);
+}
+
+// a file as it is named in messages: its path, or an Android document's name
 QString nativePath(const QString &path)
 {
-    return QDir::toNativeSeparators(path);
+    return TextFile::isDocumentUri(path) ? displayName(path) : QDir::toNativeSeparators(path);
+}
+
+// what a file is known by in this window: its canonical path, or an Android document's address
+QString canonicalPath(const QString &path)
+{
+    return TextFile::isDocumentUri(path) ? path : QFileInfo(path).canonicalFilePath();
+}
+
+enum class BarIcon { Contents, Find, More };
+
+// The phone bar's pictures, drawn: an icon theme is a Linux desktop's, and Android has none
+QIcon barIcon(BarIcon kind, const QColor &color)
+{
+    const int size = 24;
+    const qreal ratio = 4;
+    QPixmap pixmap(QSize(size, size) * ratio);
+    pixmap.setDevicePixelRatio(ratio);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(QPen(color, 2, Qt::SolidLine, Qt::RoundCap));
+    switch (kind) {
+    case BarIcon::Contents:
+        for (const int y : {7, 12, 17})
+            painter.drawLine(QPointF(5, y), QPointF(19, y));
+        break;
+    case BarIcon::Find:
+        painter.drawEllipse(QPointF(10.5, 10.5), 5.5, 5.5);
+        painter.drawLine(QPointF(14.5, 14.5), QPointF(19.5, 19.5));
+        break;
+    case BarIcon::More:
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(color);
+        for (const int y : {6, 12, 18})
+            painter.drawEllipse(QPointF(12, y), 2, 2);
+        break;
+    }
+    return QIcon(pixmap);
 }
 
 } // namespace
@@ -105,6 +170,33 @@ MainWindow::MainWindow(QWidget *parent)
     m_highlighter = new MarkdownHighlighter(m_editor->document());
 
     m_view = new DocumentView(this);
+    m_phone = phoneLayout();
+
+    // a finger's gestures, on a phone: the page scrolls by pixels, the source by lines
+    m_viewGestures = new TouchGestures(
+        m_view,
+        [this](int dy) {
+            QScrollBar *bar = m_view->verticalScrollBar();
+            const int before = bar->value();
+            bar->setValue(before + dy);
+            return bar->value() != before;
+        },
+        [this](const QPoint &pos, int dx) { return m_view->scrollBoxAt(pos, dx); });
+    m_editorGestures = new TouchGestures(m_editor, [this](int dy) {
+        m_editorPan += double(dy) / m_editor->fontMetrics().lineSpacing();
+        const int lines = int(m_editorPan);
+        m_editorPan -= lines;
+        if (lines == 0)
+            return true;
+        QScrollBar *bar = m_editor->verticalScrollBar();
+        const int before = bar->value();
+        bar->setValue(before + lines);
+        return bar->value() != before;
+    });
+    for (TouchGestures *gestures : {m_viewGestures, m_editorGestures}) {
+        connect(gestures, &TouchGestures::swiped, this,
+                [this](bool towardsLeft) { showOnPhone(towardsLeft ? Mode::Source : Mode::Rendered); });
+    }
 
     m_splitter = new QSplitter(Qt::Horizontal, this);
     m_splitter->addWidget(m_editor);
@@ -192,6 +284,8 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_editor, &QPlainTextEdit::selectionChanged, this, &MainWindow::updatePosition);
 
     createActions();
+    if (m_phone)
+        setupPhoneLayout();
     loadSettings();
     m_viewStale = true;  // the empty page, in the theme's colours, drawn when shown
     updateCounts(QString());
@@ -260,8 +354,8 @@ void MainWindow::createActions()
     menuAction(edit, QIcon::fromTheme(QStringLiteral("edit-copy")), tr("&Copy"), QKeySequence::Copy, this,
                &MainWindow::copy);
     edit->addSeparator();
-    menuAction(edit, QIcon::fromTheme(QStringLiteral("edit-find")), tr("&Find..."), QKeySequence::Find,
-               this, &MainWindow::showFindBar);
+    m_findAction = menuAction(edit, QIcon::fromTheme(QStringLiteral("edit-find")), tr("&Find..."),
+                              QKeySequence::Find, this, &MainWindow::showFindBar);
     menuAction(edit, tr("Find &Next"), QKeySequence::FindNext, this, [this] { find(Direction::Forward); });
     menuAction(edit, tr("Find Pre&vious"), QKeySequence::FindPrevious, this, [this] { find(Direction::Backward); });
     edit->addSeparator();
@@ -271,13 +365,14 @@ void MainWindow::createActions()
 
     // ---------------------------------------------------------------- View
     QMenu *view = menuBar()->addMenu(tr("&View"));
+    m_viewMenu = view;
     m_modeGroup = new QActionGroup(this);
     m_renderedAction = menuAction(view, tr("&Rendered"), QKeySequence(Qt::CTRL | Qt::Key_1), this,
-                                  [this] { setMode(Mode::Rendered); });
+                                  [this] { m_phone ? showOnPhone(Mode::Rendered) : setMode(Mode::Rendered); });
     m_splitAction = menuAction(view, tr("S&plit"), QKeySequence(Qt::CTRL | Qt::Key_2), this,
                                [this] { setMode(Mode::Split); });
     m_sourceAction = menuAction(view, tr("&Source"), QKeySequence(Qt::CTRL | Qt::Key_3), this,
-                                [this] { setMode(Mode::Source); });
+                                [this] { m_phone ? showOnPhone(Mode::Source) : setMode(Mode::Source); });
     for (QAction *action : {m_renderedAction, m_splitAction, m_sourceAction}) {
         action->setCheckable(true);
         m_modeGroup->addAction(action);
@@ -287,12 +382,12 @@ void MainWindow::createActions()
     m_sourceAction->setToolTip(tr("The Markdown source alone (Ctrl+3)"));
     menuAction(view, tr("Toggle &Editing"), QKeySequence(Qt::CTRL | Qt::Key_E), this, &MainWindow::toggleEditing);
     view->addSeparator();
-    QAction *contentsAction = m_contentsDock->toggleViewAction();
-    contentsAction->setText(tr("&Contents"));
-    contentsAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_T));
-    contentsAction->setIcon(QIcon::fromTheme(QStringLiteral("view-list-tree")));
-    contentsAction->setToolTip(tr("The headings beside the document (Ctrl+T)"));
-    view->addAction(contentsAction);
+    m_contentsAction = m_contentsDock->toggleViewAction();
+    m_contentsAction->setText(tr("&Contents"));
+    m_contentsAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_T));
+    m_contentsAction->setIcon(QIcon::fromTheme(QStringLiteral("view-list-tree")));
+    m_contentsAction->setToolTip(tr("The headings beside the document (Ctrl+T)"));
+    view->addAction(m_contentsAction);
     view->addSeparator();
     menuAction(view, QIcon::fromTheme(QStringLiteral("zoom-in")), tr("Zoom &In"), QKeySequence::ZoomIn, this,
                [this] { m_view->zoomBy(1); });
@@ -350,6 +445,7 @@ void MainWindow::createActions()
 
     // ---------------------------------------------------------------- tool bar
     QToolBar *bar = addToolBar(tr("Main"));
+    m_mainBar = bar;
     bar->setObjectName(QStringLiteral("mainToolBar"));
     bar->setMovable(false);
     bar->setToolButtonStyle(Qt::ToolButtonIconOnly);
@@ -357,7 +453,7 @@ void MainWindow::createActions()
     bar->addAction(openAction);
     bar->addAction(saveAction);
     bar->addSeparator();
-    bar->addAction(contentsAction);
+    bar->addAction(m_contentsAction);
     bar->addSeparator();
     // the modes as words: what they are is clearer so than as pictures
     for (QAction *action : {m_renderedAction, m_splitAction, m_sourceAction}) {
@@ -413,9 +509,13 @@ void MainWindow::createFindBar()
 void MainWindow::loadSettings()
 {
     QSettings settings;
-    if (!restoreGeometry(settings.value(QStringLiteral("window/geometry")).toByteArray()))
-        resize(defaultWindowSize);
-    restoreState(settings.value(QStringLiteral("window/state")).toByteArray());
+    if (m_phone) {
+        resize(phoneWindowSize);  // a phone fills its screen with it anyway
+    } else {
+        if (!restoreGeometry(settings.value(QStringLiteral("window/geometry")).toByteArray()))
+            resize(defaultWindowSize);
+        restoreState(settings.value(QStringLiteral("window/state")).toByteArray());
+    }
     if (!m_splitter->restoreState(settings.value(QStringLiteral("window/splitter")).toByteArray()))
         m_splitter->setSizes({1, 1});
     if (settings.value(QStringLiteral("view/editMode")).toString() == QStringLiteral("source"))
@@ -440,9 +540,11 @@ void MainWindow::loadSettings()
 void MainWindow::saveSettings() const
 {
     QSettings settings;
-    settings.setValue(QStringLiteral("window/geometry"), saveGeometry());
-    settings.setValue(QStringLiteral("window/state"), saveState());
-    settings.setValue(QStringLiteral("window/splitter"), m_splitter->saveState());
+    if (!m_phone) {  // the desktop's window is kept as it was
+        settings.setValue(QStringLiteral("window/geometry"), saveGeometry());
+        settings.setValue(QStringLiteral("window/state"), saveState());
+        settings.setValue(QStringLiteral("window/splitter"), m_splitter->saveState());
+    }
     settings.setValue(QStringLiteral("view/editMode"),
                       m_editMode == Mode::Source ? QStringLiteral("source") : QStringLiteral("split"));
     settings.setValue(QStringLiteral("view/lastMode"), int(m_mode));
@@ -461,7 +563,7 @@ bool MainWindow::loadFile(const QString &path, QString *error)
     m_diskHash = qHash(data);
     const TextFile::Decoded decoded = TextFile::decode(data);
     setText(decoded);
-    setCurrentFile(QFileInfo(path).canonicalFilePath());
+    setCurrentFile(canonicalPath(path));
     // drawn when it is shown (openFile shows it); --pdf never draws it at all
     return true;
 }
@@ -503,13 +605,19 @@ bool MainWindow::openFile(const QString &path, const QString &fragment)
     return true;
 }
 
+void MainWindow::openFromSystem(const QString &path)
+{
+    if (maybeSave())
+        openFile(path);
+}
+
 void MainWindow::warnUnreadable()
 {
     QMessageBox box(QMessageBox::Warning, tr("Open"),
                     tr("%1 is not UTF-8 text: what could not be read is shown as �.\n\n"
                        "It is shown read-only, so that saving cannot put those marks into it for good. "
                        "Save As writes a UTF-8 copy as it is shown.")
-                        .arg(QFileInfo(m_path).fileName()),
+                        .arg(displayName(m_path)),
                     QMessageBox::Ok, this);
     box.setTextFormat(Qt::PlainText);
     box.exec();
@@ -584,12 +692,17 @@ void MainWindow::showError(const QString &title, const QString &text)
 
 QString MainWindow::exportPath(const QString &title, const QString &suffix, const QString &filter)
 {
-    const QFileInfo base(m_path.isEmpty() ? QDir::homePath() + QStringLiteral("/untitled") : m_path);
+    // beside the file; an Android document has no folder, and the system's dialog chooses one
+    const QFileInfo base(m_path.isEmpty() ? QDir::homePath() + QStringLiteral("/untitled")
+                         : TextFile::isDocumentUri(m_path) ? QDir::homePath() + u'/' + displayName(m_path)
+                                                           : m_path);
     return QFileDialog::getSaveFileName(this, title, base.path() + u'/' + base.completeBaseName() + u'.' + suffix, filter);
 }
 
 void MainWindow::setMode(Mode mode)
 {
+    if (m_phone && mode == Mode::Split)  // no room for both side by side
+        mode = Mode::Source;
     // From the view alone to the source beside it: the source comes to what was being read, and
     // the view stays there (it would follow the source, wherever that was, often the top). Once
     // the source is shown and laid out it can be scrolled; until then the view does not follow.
@@ -694,7 +807,9 @@ void MainWindow::updateHeadings(const QString &text)
 
 QUrl MainWindow::documentUrl() const
 {
-    return m_path.isEmpty() ? QUrl::fromLocalFile(QDir::currentPath() + u'/') : QUrl::fromLocalFile(m_path);
+    // an Android document has nothing beside it that the program may read: no pictures from there
+    return m_path.isEmpty() || TextFile::isDocumentUri(m_path) ? QUrl::fromLocalFile(QDir::currentPath() + u'/')
+                                                               : QUrl::fromLocalFile(m_path);
 }
 
 void MainWindow::syncViewToEditor()
@@ -842,7 +957,7 @@ void MainWindow::goToHeading(const QString &id, int line)
 
 void MainWindow::updateContentsPosition()
 {
-    if (m_contentsDock->isVisible())
+    if (contentsShown())
         m_contents->setCurrentLine(m_mode == Mode::Source ? editorTopLine() : m_view->topLine());
 }
 
@@ -863,7 +978,7 @@ void MainWindow::highlightCurrentLine()
 
 void MainWindow::updatePosition()
 {
-    m_positionLabel->setVisible(m_mode != Mode::Rendered);
+    m_positionLabel->setVisible(!m_phone && m_mode != Mode::Rendered);
     const QTextCursor cursor = m_editor->textCursor();
     QString text = tr("Line %1, Column %2").arg(cursor.blockNumber() + 1).arg(cursor.positionInBlock() + 1);
     if (cursor.hasSelection())
@@ -925,7 +1040,8 @@ void MainWindow::open()
 {
     if (!maybeSave())
         return;
-    const QString dir = m_path.isEmpty() ? QDir::homePath() : QFileInfo(m_path).absolutePath();
+    const QString dir = m_path.isEmpty() || TextFile::isDocumentUri(m_path) ? QDir::homePath()
+                                                                             : QFileInfo(m_path).absolutePath();
     const QString path = QFileDialog::getOpenFileName(this, tr("Open"), dir, markdownFilter());
     if (!path.isEmpty())
         openFile(path);
@@ -940,9 +1056,12 @@ bool MainWindow::save()
 bool MainWindow::saveAs()
 {
     // A file that is not UTF-8 gets a name of its own for its UTF-8 copy
-    QString suggested = m_path.isEmpty() ? QDir::homePath() + QStringLiteral("/untitled.md") : m_path;
+    const bool document = TextFile::isDocumentUri(m_path);
+    QString suggested = m_path.isEmpty() ? QDir::homePath() + QStringLiteral("/untitled.md")
+                        : document       ? QDir::homePath() + u'/' + displayName(m_path)
+                                         : m_path;
     if (m_unreadable) {
-        const QFileInfo info(m_path);
+        const QFileInfo info(suggested);
         suggested = info.path() + u'/' + info.completeBaseName() + QStringLiteral(" (UTF-8).md");
     }
     // the dialog adds the suffix itself, and so asks before replacing the file it names
@@ -953,9 +1072,9 @@ bool MainWindow::saveAs()
         return false;
     const QString path = dialog.selectedFiles().constFirst();
     // ...and never over the file it came from: what could not be read would be lost from it
-    if (m_unreadable && QFileInfo(path).canonicalFilePath() == m_path) {
+    if (m_unreadable && canonicalPath(path) == m_path) {
         showError(tr("Save As"), tr("%1 is not UTF-8: saved over, what could not be read in it would be lost. "
-                                    "Choose another name for the UTF-8 copy.").arg(QFileInfo(m_path).fileName()));
+                                    "Choose another name for the UTF-8 copy.").arg(displayName(m_path)));
         return false;
     }
     return writeFile(path);
@@ -983,7 +1102,7 @@ bool MainWindow::writeFile(const QString &path)
         updatePosition();
     }
     m_editor->document()->setModified(false);
-    const QString canonical = QFileInfo(path).canonicalFilePath();
+    const QString canonical = canonicalPath(path);
     if (canonical != m_path) {
         setCurrentFile(canonical);
         addRecentFile(canonical);
@@ -997,7 +1116,7 @@ bool MainWindow::maybeSave()
 {
     if (!m_editor->document()->isModified())
         return true;
-    const QString name = m_path.isEmpty() ? tr("Untitled") : QFileInfo(m_path).fileName();
+    const QString name = m_path.isEmpty() ? tr("Untitled") : displayName(m_path);
     QMessageBox box(QMessageBox::Warning, tr("Unsaved Changes"), tr("%1 has changes that are not saved.").arg(name),
                     QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, this);
     box.setTextFormat(Qt::PlainText);
@@ -1013,7 +1132,7 @@ void MainWindow::reload()
         return;
     if (m_editor->document()->isModified()) {
         QMessageBox box(QMessageBox::Question, tr("Reload"),
-                        tr("Reload %1 and lose the changes made here?").arg(QFileInfo(m_path).fileName()),
+                        tr("Reload %1 and lose the changes made here?").arg(displayName(m_path)),
                         QMessageBox::Yes | QMessageBox::No, this);
         box.setTextFormat(Qt::PlainText);
         if (box.exec() != QMessageBox::Yes)
@@ -1063,7 +1182,8 @@ void MainWindow::watch(const QString &path)
     const QStringList watched = m_watcher.files() + m_watcher.directories();
     if (!watched.isEmpty())
         m_watcher.removePaths(watched);
-    if (path.isEmpty())
+    // an Android document cannot be watched: it is no file on a disk that the program sees
+    if (path.isEmpty() || TextFile::isDocumentUri(path))
         return;
     if (QFileInfo::exists(path))
         m_watcher.addPath(path);
@@ -1205,7 +1325,7 @@ void MainWindow::fillRecentMenu()
 
 void MainWindow::updateTitle()
 {
-    const QString name = m_path.isEmpty() ? tr("Untitled") : QFileInfo(m_path).fileName();
+    const QString name = m_path.isEmpty() ? tr("Untitled") : displayName(m_path);
     setWindowTitle(name + QStringLiteral("[*] — ") + QApplication::applicationDisplayName());
     setWindowFilePath(m_path);
 }
@@ -1292,6 +1412,191 @@ void MainWindow::changeEvent(QEvent *event)
             m_recolourQueued = false;
             m_highlighter->updateFormats(palette());
             highlightCurrentLine();
+            updatePhoneIcons();
         });
     }
+}
+
+bool MainWindow::phoneLayout()
+{
+    return phoneAsked;
+}
+
+void MainWindow::setPhoneLayout(bool phone)
+{
+    phoneAsked = phone;
+}
+
+void MainWindow::setupPhoneLayout()
+{
+    // the menus behind a button of the bar; their shortcuts kept for a keyboard plugged in
+    menuBar()->hide();
+    m_mainBar->hide();
+    const std::function<void(const QList<QAction *> &)> keepShortcuts = [&](const QList<QAction *> &actions) {
+        for (QAction *action : actions) {
+            if (action->menu())
+                keepShortcuts(action->menu()->actions());
+            else if (!action->shortcut().isEmpty())
+                addAction(action);
+        }
+    };
+    keepShortcuts(menuBar()->actions());
+    m_splitAction->setVisible(false);
+    m_editMode = Mode::Source;
+    setContextMenuPolicy(Qt::NoContextMenu);  // no list of bars to hide
+
+    // a line for a message while there is one, rather than the position and the counts
+    statusBar()->hide();
+    m_countLabel->hide();
+    connect(statusBar(), &QStatusBar::messageChanged, this,
+            [this](const QString &message) { statusBar()->setVisible(!message.isEmpty()); });
+
+    // the contents come down over the document, and go when a heading is chosen
+    m_contentsDock->setWidget(nullptr);
+    m_contentsDock->hide();
+    m_contentsPanel = new ContentsPanel(m_contents, centralWidget());
+    m_contents->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    m_contents->setStyleSheet(QStringLiteral("QTreeView::item { padding: 8px 0; }"));  // a finger's size
+    QScroller::grabGesture(m_contents->viewport(), QScroller::LeftMouseButtonGesture);
+    connect(m_contents, &ContentsView::headingActivated, m_contentsPanel, &ContentsPanel::close);
+    auto *contentsAction = new QAction(tr("&Contents"), this);
+    contentsAction->setCheckable(true);
+    contentsAction->setShortcut(m_contentsAction->shortcut());
+    contentsAction->setToolTip(tr("The headings, over the document"));
+    m_viewMenu->insertAction(m_contentsAction, contentsAction);
+    m_viewMenu->removeAction(m_contentsAction);
+    removeAction(m_contentsAction);
+    addAction(contentsAction);
+    m_contentsAction = contentsAction;
+    connect(contentsAction, &QAction::triggered, this,
+            [this](bool open) { open ? m_contentsPanel->open() : m_contentsPanel->close(); });
+    connect(m_contentsPanel, &ContentsPanel::openChanged, this, [this](bool open) {
+        m_contentsAction->setChecked(open);
+        if (open)
+            updateContentsPosition();
+    });
+
+    m_phoneBar = new QToolBar(tr("Document"), this);
+    m_phoneBar->setObjectName(QStringLiteral("phoneToolBar"));
+    m_phoneBar->setMovable(false);
+    m_phoneBar->setFloatable(false);
+    m_phoneBar->addAction(m_contentsAction);
+    for (QAction *action : {m_renderedAction, m_sourceAction}) {
+        m_phoneBar->addAction(action);
+        if (auto *button = qobject_cast<QToolButton *>(m_phoneBar->widgetForAction(action)))
+            button->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    }
+    auto *spacer = new QWidget(m_phoneBar);
+    spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    m_phoneBar->addWidget(spacer);
+    m_phoneBar->addAction(m_findAction);
+    auto *more = new QMenu(this);
+    more->addActions(menuBar()->actions());
+    m_moreAction = new QAction(tr("More"), this);
+    m_moreAction->setMenu(more);
+    m_phoneBar->addAction(m_moreAction);
+    if (auto *button = qobject_cast<QToolButton *>(m_phoneBar->widgetForAction(m_moreAction))) {
+        button->setPopupMode(QToolButton::InstantPopup);
+        button->setStyleSheet(QStringLiteral("QToolButton::menu-indicator { image: none; }"));
+    }
+    updatePhoneIcons();
+    addToolBar(Qt::TopToolBarArea, m_phoneBar);
+    m_phoneBar->installEventFilter(this);
+    for (QWidget *child : m_phoneBar->findChildren<QWidget *>())
+        child->installEventFilter(this);
+
+    // scrolled by a finger, sideways only within a code block; the scroll bars only show where
+    m_view->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_editor->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_viewGestures->setEnabled(true);
+    m_editorGestures->setEnabled(true);
+}
+
+void MainWindow::placePhoneBar()
+{
+    if (!m_phoneBar)
+        return;
+    const Qt::ToolBarArea area = width() > height() ? Qt::LeftToolBarArea : Qt::TopToolBarArea;
+    if (toolBarArea(m_phoneBar) != area)
+        addToolBar(area, m_phoneBar);
+}
+
+void MainWindow::updatePhoneIcons()
+{
+    if (!m_phoneBar)
+        return;
+    const QColor color = palette().color(QPalette::ButtonText);
+    m_contentsAction->setIcon(barIcon(BarIcon::Contents, color));
+    m_findAction->setIcon(barIcon(BarIcon::Find, color));
+    m_moreAction->setIcon(barIcon(BarIcon::More, color));
+}
+
+void MainWindow::showOnPhone(Mode mode)
+{
+    if (mode == m_mode)
+        return;
+    if (mode == Mode::Source) {
+        goToSource(ViewPlace::Top);
+        return;
+    }
+    // the view at the source's top line, once drawn (it may have changed while hidden)
+    const double line = editorTopLine();
+    setMode(Mode::Rendered);
+    QTimer::singleShot(0, this, [this, line] { m_view->verticalScrollBar()->setValue(m_view->lineY(line)); });
+}
+
+bool MainWindow::contentsShown() const
+{
+    return m_contentsPanel ? m_contentsPanel->isOpen() : m_contentsDock->isVisible();
+}
+
+void MainWindow::resizeEvent(QResizeEvent *event)
+{
+    QMainWindow::resizeEvent(event);
+    placePhoneBar();
+}
+
+void MainWindow::keyPressEvent(QKeyEvent *event)
+{
+    // Android's Back: what is over the document goes first, then the source; at the document it
+    // leaves the program, as Back does
+    if (event->key() == Qt::Key_Back) {
+        if (m_contentsPanel && m_contentsPanel->isOpen()) {
+            m_contentsPanel->close();
+            return;
+        }
+        if (m_findBar->isVisible()) {
+            m_findBar->hide();
+            return;
+        }
+        if (m_phone && m_mode == Mode::Source) {
+            showOnPhone(Mode::Rendered);
+            return;
+        }
+    }
+    QMainWindow::keyPressEvent(event);
+}
+
+bool MainWindow::eventFilter(QObject *watched, QEvent *event)
+{
+    // a pull from the phone's bar into the page (down from the top, sideways from the side)
+    // brings the contents down
+    auto *widget = qobject_cast<QWidget *>(watched);
+    if (m_phoneBar && widget && (widget == m_phoneBar || m_phoneBar->isAncestorOf(widget))) {
+        if (event->type() == QEvent::MouseButtonPress) {
+            m_barPressPos = static_cast<QMouseEvent *>(event)->globalPosition().toPoint();
+            m_barPulled = false;
+        } else if (event->type() == QEvent::MouseMove && !m_barPulled
+                   && (static_cast<QMouseEvent *>(event)->buttons() & Qt::LeftButton)) {
+            const QPoint moved = static_cast<QMouseEvent *>(event)->globalPosition().toPoint() - m_barPressPos;
+            const bool side = m_phoneBar->orientation() == Qt::Vertical;
+            const int away = side ? moved.x() : moved.y();
+            const int along = side ? moved.y() : moved.x();
+            if (away > barPullDistances * QGuiApplication::styleHints()->startDragDistance() && away > std::abs(along)) {
+                m_barPulled = true;
+                m_contentsPanel->open();
+            }
+        }
+    }
+    return QMainWindow::eventFilter(watched, event);
 }

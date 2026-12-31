@@ -6,10 +6,12 @@
 #include <QMainWindow>
 #include <QTimer>
 
+class ContentsPanel;
 class ContentsView;
 class DocumentView;
 class MarkdownHighlighter;
 class SourceEditor;
+class TouchGestures;
 class QAction;
 class QActionGroup;
 class QDockWidget;
@@ -17,6 +19,7 @@ class QLabel;
 class QLineEdit;
 class QMenu;
 class QSplitter;
+class QToolBar;
 
 // One document in a window: the rendered view, its source, or both side by side.
 // A file opens rendered, to be read; Ctrl+E goes to the source to change it, and back.
@@ -29,12 +32,22 @@ public:
 
     explicit MainWindow(QWidget *parent = nullptr);
 
+    // A phone's layout: the document or the source, one at a time, swiped from one to the other,
+    // with a bar of its own (on top, at the side when the phone is turned) and the contents
+    // coming down over the document. On Android; elsewhere when asked for (--phone), to try it.
+    static bool phoneLayout();
+    // for the windows made from now on
+    static void setPhoneLayout(bool phone);
+
     // The file in this window, with whatever it needs telling (it cannot be read, it is not
     // UTF-8), into Open Recent; the place in it, if given, is an id in the document (a heading's)
     bool openFile(const QString &path, const QString &fragment = QString());
     // The same without a word to anyone and without Open Recent, for the command line; false,
     // and why, if it cannot be read
     bool loadFile(const QString &path, QString *error);
+    // A file the system asks to be shown (Android's Open with): in this window, once the changes
+    // to the one in it are saved or let go
+    void openFromSystem(const QString &path);
     void setMode(Mode mode);
     Mode mode() const { return m_mode; }
     // the file is not UTF-8: shown with U+FFFD for what could not be read
@@ -48,6 +61,9 @@ protected:
     void dragEnterEvent(QDragEnterEvent *event) override;
     void dropEvent(QDropEvent *event) override;
     void changeEvent(QEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
+    void keyPressEvent(QKeyEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     enum class Direction { Forward, Backward };
@@ -58,6 +74,13 @@ private:
 
     void createActions();
     void createFindBar();
+    void setupPhoneLayout();
+    // the phone's bar on top, or at the side when the window is wider than high
+    void placePhoneBar();
+    void updatePhoneIcons();
+    // the document or the source, each coming to where the other was
+    void showOnPhone(Mode mode);
+    bool contentsShown() const;
     void loadSettings();
     void saveSettings() const;
 
@@ -128,6 +151,7 @@ private:
 
     ContentsView *m_contents = nullptr;
     QDockWidget *m_contentsDock = nullptr;
+    QAction *m_contentsAction = nullptr;  // the dock's own, or the panel's on a phone
     QLabel *m_positionLabel = nullptr;
     QLabel *m_countLabel = nullptr;
 
@@ -135,6 +159,9 @@ private:
     QLineEdit *m_findEdit = nullptr;
 
     QMenu *m_recentMenu = nullptr;
+    QMenu *m_viewMenu = nullptr;
+    QToolBar *m_mainBar = nullptr;
+    QAction *m_findAction = nullptr;
     QAction *m_renderedAction = nullptr;
     QAction *m_splitAction = nullptr;
     QAction *m_sourceAction = nullptr;
@@ -159,5 +186,15 @@ private:
     bool m_recolourQueued = false;  // a palette change waits for the others that come with it
     QString m_pendingFragment;  // a heading to go to once the view is drawn
     QTimer m_editTimer;
+
+    bool m_phone = false;
+    QToolBar *m_phoneBar = nullptr;
+    QAction *m_moreAction = nullptr;
+    ContentsPanel *m_contentsPanel = nullptr;
+    TouchGestures *m_viewGestures = nullptr;
+    TouchGestures *m_editorGestures = nullptr;
+    double m_editorPan = 0;  // a finger's movement in the source not yet a whole line
+    QPoint m_barPressPos;    // where the phone's bar was pressed: a pull from it brings the contents
+    bool m_barPulled = false;
     QFileSystemWatcher m_watcher;
 };

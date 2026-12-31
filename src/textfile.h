@@ -31,7 +31,11 @@ QByteArray encode(const QString &text, const Format &format);
 // The bytes of a regular file of at most maxSize: a device, a pipe or a file of gigabytes would
 // hold the program up, or fill its memory. false, and why, otherwise.
 const qint64 maxSize = 256 * 1024 * 1024;
+// An Android document (content://): what Android's file picker and "Open with" give. Qt reads
+// and writes it through its provider; it has no folder, no canonical path, and nothing beside it.
+bool isDocumentUri(const QString &path);
 bool read(const QString &path, QByteArray *data, QString *error);
-// Written whole or not at all (QSaveFile): a full disk or a crash leaves the old file as it was
+// Written whole or not at all (QSaveFile): a full disk or a crash leaves the old file as it was.
+// An Android document is written in place: its provider gives no file beside it to write first.
 bool write(const QString &path, const QByteArray &data, QString *error);
 }

@@ -37,11 +37,16 @@ QByteArray TextFile::encode(const QString &text, const Format &format)
     return encoder.encode(format.crlf ? QString(text).replace(u'\n', QStringLiteral("\r\n")) : text);
 }
 
+bool TextFile::isDocumentUri(const QString &path)
+{
+    return path.startsWith(QStringLiteral("content:"));
+}
+
 bool TextFile::read(const QString &path, QByteArray *data, QString *error)
 {
     const QFileInfo info(path);
     QString why;
-    if (info.exists() && !info.isFile())
+    if (!isDocumentUri(path) && info.exists() && !info.isFile())
         why = QCoreApplication::translate("TextFile", "Not a file.");
     else if (info.size() > maxSize)
         why = QCoreApplication::translate("TextFile", "Larger than %1 MB.").arg(maxSize / (1024 * 1024));
@@ -60,6 +65,17 @@ bool TextFile::read(const QString &path, QByteArray *data, QString *error)
 
 bool TextFile::write(const QString &path, const QByteArray &data, QString *error)
 {
+    if (isDocumentUri(path)) {
+        QFile file(path);
+        if (file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(data) == data.size()) {
+            file.close();
+            if (file.error() == QFileDevice::NoError)
+                return true;
+        }
+        if (error)
+            *error = file.errorString();
+        return false;
+    }
     QSaveFile file(path);
     if (file.open(QIODevice::WriteOnly) && file.write(data) == data.size() && file.commit())
         return true;
