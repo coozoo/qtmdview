@@ -11,7 +11,10 @@
 #include <QTimer>
 #include <QUrl>
 #ifdef Q_OS_ANDROID
+#include <QJniEnvironment>
 #include <QJniObject>
+#include <QPointer>
+#include <QStandardPaths>
 #endif
 
 #include <cstdio>
@@ -28,22 +31,53 @@ void printError(const QString &message)
 }
 
 #ifdef Q_OS_ANDROID
-// The file Android asks the program to show (Open with, from a file manager), taken once: the
-// activity keeps its intent and gives it again each time the program comes back on screen
+// The file Android asks the program to show or edit (Open with, from a file manager), taken
+// once: the activity keeps its intent and gives it again each time the program is on screen
 QString takeViewedFile()
 {
     const QJniObject activity = QNativeInterface::QAndroidApplication::context();
     QJniObject intent = activity.callObjectMethod("getIntent", "()Landroid/content/Intent;");
     if (!intent.isValid())
         return QString();
-    if (intent.callObjectMethod("getAction", "()Ljava/lang/String;").toString() != QStringLiteral("android.intent.action.VIEW"))
+    const QString action = intent.callObjectMethod("getAction", "()Ljava/lang/String;").toString();
+    if (action != QStringLiteral("android.intent.action.VIEW") && action != QStringLiteral("android.intent.action.EDIT"))
         return QString();
     const QString uri = intent.callObjectMethod("getDataString", "()Ljava/lang/String;").toString();
     intent.callObjectMethod("setAction", "(Ljava/lang/String;)Landroid/content/Intent;",
                             QJniObject::fromString(QStringLiteral("android.intent.action.MAIN")).object<jstring>());
-    // a content:// document as it is (Qt reads those); a file:// one as its path
+    // A content:// document as it is (Qt reads those through its provider); a file:// one as its
+    // path, but never one of the program's own: any app may send it any address
     const QUrl url(uri);
-    return url.isLocalFile() ? url.toLocalFile() : uri;
+    if (url.scheme() == QStringLiteral("content"))
+        return uri;
+    if (!url.isLocalFile())
+        return QString();
+    const QString path = QFileInfo(url.toLocalFile()).canonicalFilePath();
+    const QString own = QFileInfo(QFileInfo(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)).absolutePath())
+                            .canonicalFilePath();
+    return path.isEmpty() || own.isEmpty() || path.startsWith(own + u'/') ? QString() : path;
+}
+
+QPointer<MainWindow> viewingWindow;
+
+// The files Android gave, one at a time into the window: Save or Discard, asked about the one in
+// it, lets events in, among them another file, which the loop then takes, the newest last
+void openViewedFiles()
+{
+    static bool busy = false;
+    if (busy || !viewingWindow)
+        return;
+    busy = true;
+    for (QString file = takeViewedFile(); !file.isEmpty() && viewingWindow; file = takeViewedFile())
+        viewingWindow->openFromSystem(file);
+    busy = false;
+}
+
+// MdViewActivity.intentChanged(), from Android's thread when a file is opened while the program
+// runs (in split screen it never leaves the screen to come back to it): opened on the program's
+void JNICALL intentChanged(JNIEnv *, jclass)
+{
+    QMetaObject::invokeMethod(qApp, [] { openViewedFiles(); }, Qt::QueuedConnection);
 }
 #endif
 
@@ -145,18 +179,17 @@ int main(int argc, char *argv[])
         last->show();
     }
 #ifdef Q_OS_ANDROID
-    // No command line on Android: a file comes in the activity's intent, also while the program
-    // runs (QtActivity's subclass in android/src keeps the newest one)
-    const auto openViewed = [last] {
-        const QString file = takeViewedFile();
-        if (!file.isEmpty())
-            last->openFromSystem(file);
-    };
-    QObject::connect(&app, &QGuiApplication::applicationStateChanged, last, [openViewed](Qt::ApplicationState state) {
+    // No command line on Android: a file comes in the activity's intent, at the start, and while
+    // the program runs (MdViewActivity keeps the newest and says so; coming back on screen reads
+    // it too)
+    viewingWindow = last;
+    const JNINativeMethod methods[] = {{"intentChanged", "()V", reinterpret_cast<void *>(intentChanged)}};
+    QJniEnvironment().registerNativeMethods("io/github/coozoo/qtmdview/MdViewActivity", methods, 1);
+    QObject::connect(&app, &QGuiApplication::applicationStateChanged, last, [](Qt::ApplicationState state) {
         if (state == Qt::ApplicationActive)
-            openViewed();
+            openViewedFiles();
     });
-    QTimer::singleShot(0, last, openViewed);
+    QTimer::singleShot(0, last, [] { openViewedFiles(); });
 #endif
     return app.exec();
 }

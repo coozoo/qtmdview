@@ -1,6 +1,5 @@
 #pragma once
 
-#include <QPointer>
 #include <QWidget>
 
 class QPropertyAnimation;
@@ -17,7 +16,6 @@ public:
     bool isOpen() const { return m_open; }
     void open();
     void close();
-    void toggle() { m_open ? close() : open(); }
 
 signals:
     void openChanged(bool open);
@@ -31,7 +29,7 @@ private:
     QRect sheetRect(bool open) const;
     void layoutSheet();
 
-    QPointer<QWidget> m_sheet;
+    QWidget *m_sheet;  // a child: it goes with the panel
     QPropertyAnimation *m_animation = nullptr;
     bool m_open = false;
 };

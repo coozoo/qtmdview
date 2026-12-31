@@ -47,7 +47,9 @@ private:
 
     void press(const QPoint &pos, const QPoint &globalPos);
     void move(const QPoint &pos);
-    void release(const QPoint &pos);
+    // true when the widget is to have the release too (a tap, a selection)
+    bool release(const QPoint &pos);
+    void stop();
     // the press held back, sent now as it was: the widget's click or selection starts with it
     void replayPress();
     void glide();
@@ -62,6 +64,7 @@ private:
     QPoint m_pressPos;
     QPoint m_pressGlobalPos;
     QPoint m_lastPos;
+    bool m_stoppedGlide = false;  // the press held a gliding page: it is no tap
     QTimer m_holdTimer;
     // the finger's speed while panning (pixels per millisecond, up positive), and the glide after
     QElapsedTimer m_sinceMove;

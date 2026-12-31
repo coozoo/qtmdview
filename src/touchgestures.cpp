@@ -55,11 +55,15 @@ void TouchGestures::setEnabled(bool enabled)
     if (enabled)
         m_acceptedTouch = viewport->testAttribute(Qt::WA_AcceptTouchEvents);
     viewport->setAttribute(Qt::WA_AcceptTouchEvents, enabled ? false : m_acceptedTouch);
-    if (!enabled) {
-        m_state = State::Idle;
-        m_holdTimer.stop();
-        m_glideTimer.stop();
-    }
+    if (!enabled)
+        stop();
+}
+
+void TouchGestures::stop()
+{
+    m_state = State::Idle;
+    m_holdTimer.stop();
+    m_glideTimer.stop();
 }
 
 bool TouchGestures::eventFilter(QObject *watched, QEvent *event)
@@ -86,11 +90,11 @@ bool TouchGestures::eventFilter(QObject *watched, QEvent *event)
         auto *mouse = static_cast<QMouseEvent *>(event);
         if (mouse->button() != Qt::LeftButton || m_state == State::Idle)
             return false;
-        const State state = m_state;
-        release(mouse->position().toPoint());
-        // a tap and a selection end in the widget, which has had their press
-        return state != State::Pressed && state != State::Passing;
+        return !release(mouse->position().toPoint());
     }
+    case QEvent::Hide:  // another view shown: this one no longer glides on behind it
+        stop();
+        return false;
     default:
         return false;
     }
@@ -98,6 +102,7 @@ bool TouchGestures::eventFilter(QObject *watched, QEvent *event)
 
 void TouchGestures::press(const QPoint &pos, const QPoint &globalPos)
 {
+    m_stoppedGlide = m_glideTimer.isActive();
     m_glideTimer.stop();  // a finger on a gliding page holds it
     m_state = State::Pressed;
     m_pressPos = pos;
@@ -141,15 +146,21 @@ void TouchGestures::move(const QPoint &pos)
     m_lastPos = pos;
 }
 
-void TouchGestures::release(const QPoint &pos)
+bool TouchGestures::release(const QPoint &pos)
 {
     m_holdTimer.stop();
     const State state = m_state;
     m_state = State::Idle;
     switch (state) {
-    case State::Pressed:  // a tap: the press it began with, then the release as it comes
+    case State::Pressed:
+        // a tap: the press it began with, then the release as it comes; a tap that stopped a
+        // gliding page only stopped it
+        if (m_stoppedGlide)
+            return false;
         replayPress();
-        break;
+        return true;
+    case State::Passing:  // a selection ends in the widget, which has had its press
+        return true;
     case State::Panning:
         // a finger held still before it is lifted stops the page
         if (m_sinceMove.elapsed() < stillMs && std::abs(m_velocity) >= minGlideVelocity) {
@@ -167,6 +178,7 @@ void TouchGestures::release(const QPoint &pos)
     default:
         break;
     }
+    return false;
 }
 
 void TouchGestures::replayPress()

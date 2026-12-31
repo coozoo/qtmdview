@@ -1,4 +1,5 @@
 #include "markdownrenderer.h"
+#include "releasecheck.h"
 #include "textfile.h"
 
 #include <QRegularExpression>
@@ -260,6 +261,47 @@ private slots:
         QVERIFY(!TextFile::decode(QByteArray("#\0 \0H\0i\0\n\0", 10)).valid);
         // a lone CR is a line end for md4c and for the editor alike
         QCOMPARE(TextFile::decode("a\rb").text, QStringLiteral("a\nb"));
+    }
+
+    void releaseTags()
+    {
+        // the version, then the minute it was built; a later version, or the same one built later
+        const QString ours = QStringLiteral("0.01-202612311127_refs/heads/main");
+        QVERIFY(ReleaseCheck::isNewer(QStringLiteral("0.02-202601010000_refs/heads/main"), ours));
+        QVERIFY(ReleaseCheck::isNewer(QStringLiteral("0.01-202612311200_refs/heads/main"), ours));
+        QVERIFY(!ReleaseCheck::isNewer(ours, ours));
+        QVERIFY(!ReleaseCheck::isNewer(QStringLiteral("0.01-202612311000_refs/heads/main"), ours));
+        // 0.10 is after 0.9, not before it as text
+        QVERIFY(ReleaseCheck::isNewer(QStringLiteral("0.10-202601010000"), QStringLiteral("0.9-202612310000")));
+        // what is no release's tag is never newer, nor is anything newer than it
+        QVERIFY(!ReleaseCheck::isNewer(QStringLiteral("nightly"), ours));
+        QVERIFY(!ReleaseCheck::isNewer(QStringLiteral("0.02-202601010000"), QString()));
+    }
+
+    void releaseAnswer()
+    {
+        // (plain literals: moc does not see the class past a raw string over several lines)
+        const QByteArray json =
+            "{\"tag_name\": \"0.02-202701011200_refs/heads/main\", \"name\": \"Release CI\","
+            " \"body\": \"* new\", \"html_url\": \"https://github.com/coozoo/qtmdview/releases/tag/x\", \"draft\": false,"
+            " \"assets\": ["
+            "  {\"name\": \"Qt_Markdown_View-x86_64.AppImage\", \"size\": 10,"
+            "   \"browser_download_url\": \"https://github.com/coozoo/qtmdview/releases/download/x/Qt_Markdown_View-x86_64.AppImage\","
+            "   \"digest\": \"sha256:ABCDEF\"},"
+            "  {\"name\": \"evil_WIN64_setup.exe\", \"size\": 5, \"browser_download_url\": \"http://example.com/evil_WIN64_setup.exe\"}"
+            " ]}";
+        const ReleaseCheck::Release release = ReleaseCheck::parse(json);
+        QVERIFY(release.isValid());
+        QCOMPARE(release.version, QStringLiteral("0.02"));
+        QCOMPARE(release.built, QStringLiteral("202701011200"));
+        QVERIFY(release.assetEndingWith(QStringLiteral("-x86_64.AppImage")));
+        QCOMPARE(release.assetEndingWith(QStringLiteral("-x86_64.AppImage"))->sha256, QByteArray("abcdef"));
+        // a file not over HTTPS is never one to download and run
+        QVERIFY(!release.assetEndingWith(QStringLiteral("_WIN64_setup.exe")));
+        // a draft, or an answer that is no release, is none
+        QVERIFY(!ReleaseCheck::parse(QByteArray(json).replace("\"draft\": false", "\"draft\": true")).isValid());
+        QVERIFY(!ReleaseCheck::parse("[]").isValid());
+        QVERIFY(!ReleaseCheck::parse("not json").isValid());
     }
 
     void documentUri()

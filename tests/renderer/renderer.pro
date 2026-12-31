@@ -1,4 +1,4 @@
-QT += testlib
+QT += testlib network
 QT -= gui
 CONFIG += c++17 console testcase
 
@@ -12,6 +12,8 @@ include(../../3rdparty/md4c.pri)
 
 SOURCES += tst_renderer.cpp \
     ../../src/markdownrenderer.cpp \
+    ../../src/releasecheck.cpp \
     ../../src/textfile.cpp
 HEADERS += ../../src/markdownrenderer.h \
+    ../../src/releasecheck.h \
     ../../src/textfile.h

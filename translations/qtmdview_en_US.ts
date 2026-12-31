@@ -104,6 +104,34 @@ Open it with the program the system has for it?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Version %1 is available</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Update to Version %1...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Check for Updates</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This is the latest version, %1.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Could not find out about newer versions: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>What is new, and how to get it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open a Markdown File...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Markdown (%1);;Text (*.txt);;All files (*)</source>
         <translation type="unfinished"></translation>
     </message>
@@ -249,6 +277,14 @@ Open it with the program the system has for it?</source>
     </message>
     <message>
         <source>&amp;About</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Check for &amp;Updates...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Look for Updates Once a &amp;Day</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -453,6 +489,54 @@ It is shown read-only, so that saving cannot put those marks into it for good. S
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>This copy was not built for a release (it is a development build or a distribution&apos;s package, which the system updates), so it cannot tell how new it is. The releases are &lt;a href=&quot;%1&quot;&gt;here&lt;/a&gt;.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Version %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Version %1 of %2 is out, made on %3. This one is %4, of %5.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No notes came with it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Update Now</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open the Release Page</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Skip This Version</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Later</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Update</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Version %1 is in place. Restart now to use it?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Version %1 starts the next time the program does.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Could not start %1. Start it by hand, or take the new version from the release page.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>The headings, over the document</source>
         <translation type="unfinished"></translation>
     </message>
@@ -554,6 +638,13 @@ It is shown read-only, so that saving cannot put those marks into it for good. S
     </message>
 </context>
 <context>
+    <name>ReleaseCheck</name>
+    <message>
+        <source>The answer about the latest release could not be read.</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>TextFile</name>
     <message>
         <source>Not a file.</source>
@@ -561,6 +652,45 @@ It is shown read-only, so that saving cannot put those marks into it for good. S
     </message>
     <message>
         <source>Larger than %1 MB.</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>Updater</name>
+    <message>
+        <source>Update</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 cannot be changed here. Download the new version from the release page instead.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Could not write %1: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Downloading %1...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>nothing came for a minute</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The download failed: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The downloaded file is not the one released (its checksum differs), so it was thrown away. Try again later, or take it from the release page.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Could not put the new version in place of %1.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

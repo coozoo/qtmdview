@@ -110,6 +110,34 @@ Open it with the program the system has for it?</source>
         <translation>Скопійовано</translation>
     </message>
     <message>
+        <source>Version %1 is available</source>
+        <translation>Доступна версія %1</translation>
+    </message>
+    <message>
+        <source>Update to Version %1...</source>
+        <translation>Оновити до версії %1...</translation>
+    </message>
+    <message>
+        <source>Check for Updates</source>
+        <translation>Перевірка оновлень</translation>
+    </message>
+    <message>
+        <source>This is the latest version, %1.</source>
+        <translation>Це найновіша версія, %1.</translation>
+    </message>
+    <message>
+        <source>Could not find out about newer versions: %1</source>
+        <translation>Не вдалося дізнатися про новіші версії: %1</translation>
+    </message>
+    <message>
+        <source>What is new, and how to get it</source>
+        <translation>Що нового і як це отримати</translation>
+    </message>
+    <message>
+        <source>Open a Markdown File...</source>
+        <translation>Відкрити файл Markdown...</translation>
+    </message>
+    <message>
         <source>Markdown (%1);;Text (*.txt);;All files (*)</source>
         <translation>Markdown (%1);;Текст (*.txt);;Усі файли (*)</translation>
     </message>
@@ -256,6 +284,14 @@ Open it with the program the system has for it?</source>
     <message>
         <source>&amp;About</source>
         <translation>&amp;Про програму</translation>
+    </message>
+    <message>
+        <source>Check for &amp;Updates...</source>
+        <translation>Перевірити &amp;оновлення...</translation>
+    </message>
+    <message>
+        <source>Look for Updates Once a &amp;Day</source>
+        <translation>Шукати оновлення раз на &amp;день</translation>
     </message>
     <message>
         <source>Report a &amp;Problem</source>
@@ -468,6 +504,54 @@ It is shown read-only, so that saving cannot put those marks into it for good. S
         <translation>&lt;a href=&quot;%1&quot;&gt;Підтримайте Україну&lt;/a&gt; у боротьбі за незалежність проти імперії.</translation>
     </message>
     <message>
+        <source>This copy was not built for a release (it is a development build or a distribution&apos;s package, which the system updates), so it cannot tell how new it is. The releases are &lt;a href=&quot;%1&quot;&gt;here&lt;/a&gt;.</source>
+        <translation>Цю копію зібрано не для випуску (це збірка для розробки або пакунок дистрибутива, який оновлює система), тож вона не може сказати, наскільки вона нова. Випуски &lt;a href=&quot;%1&quot;&gt;тут&lt;/a&gt;.</translation>
+    </message>
+    <message>
+        <source>Version %1</source>
+        <translation>Версія %1</translation>
+    </message>
+    <message>
+        <source>Version %1 of %2 is out, made on %3. This one is %4, of %5.</source>
+        <translation>Вийшла версія %1 програми %2, зібрана %3. Ця - %4, від %5.</translation>
+    </message>
+    <message>
+        <source>No notes came with it.</source>
+        <translation>Опису змін немає.</translation>
+    </message>
+    <message>
+        <source>Update Now</source>
+        <translation>Оновити зараз</translation>
+    </message>
+    <message>
+        <source>Open the Release Page</source>
+        <translation>Відкрити сторінку випуску</translation>
+    </message>
+    <message>
+        <source>Skip This Version</source>
+        <translation>Пропустити цю версію</translation>
+    </message>
+    <message>
+        <source>Later</source>
+        <translation>Пізніше</translation>
+    </message>
+    <message>
+        <source>Update</source>
+        <translation>Оновлення</translation>
+    </message>
+    <message>
+        <source>Version %1 is in place. Restart now to use it?</source>
+        <translation>Версію %1 встановлено. Перезапустити зараз, щоб нею користуватися?</translation>
+    </message>
+    <message>
+        <source>Version %1 starts the next time the program does.</source>
+        <translation>Версія %1 запуститься наступного разу, коли запуститься програма.</translation>
+    </message>
+    <message>
+        <source>Could not start %1. Start it by hand, or take the new version from the release page.</source>
+        <translation>Не вдалося запустити %1. Запустіть його вручну або завантажте нову версію зі сторінки випуску.</translation>
+    </message>
+    <message>
         <source>The headings, over the document</source>
         <translation>Заголовки поверх документа</translation>
     </message>
@@ -569,6 +653,13 @@ It is shown read-only, so that saving cannot put those marks into it for good. S
     </message>
 </context>
 <context>
+    <name>ReleaseCheck</name>
+    <message>
+        <source>The answer about the latest release could not be read.</source>
+        <translation>Не вдалося прочитати відповідь про останній випуск.</translation>
+    </message>
+</context>
+<context>
     <name>TextFile</name>
     <message>
         <source>Not a file.</source>
@@ -577,6 +668,45 @@ It is shown read-only, so that saving cannot put those marks into it for good. S
     <message>
         <source>Larger than %1 MB.</source>
         <translation>Більший за %1 МБ.</translation>
+    </message>
+</context>
+<context>
+    <name>Updater</name>
+    <message>
+        <source>Update</source>
+        <translation>Оновлення</translation>
+    </message>
+    <message>
+        <source>%1 cannot be changed here. Download the new version from the release page instead.</source>
+        <translation>Тут не можна змінити %1. Завантажте нову версію зі сторінки випуску.</translation>
+    </message>
+    <message>
+        <source>Could not write %1: %2</source>
+        <translation>Не вдалося записати %1: %2</translation>
+    </message>
+    <message>
+        <source>Downloading %1...</source>
+        <translation>Завантаження %1...</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>Зупинити</translation>
+    </message>
+    <message>
+        <source>nothing came for a minute</source>
+        <translation>хвилину нічого не надходило</translation>
+    </message>
+    <message>
+        <source>The download failed: %1</source>
+        <translation>Завантаження не вдалося: %1</translation>
+    </message>
+    <message>
+        <source>The downloaded file is not the one released (its checksum differs), so it was thrown away. Try again later, or take it from the release page.</source>
+        <translation>Завантажений файл не той, що випущено (контрольна сума інша), тому його відкинуто. Спробуйте пізніше або візьміть його зі сторінки випуску.</translation>
+    </message>
+    <message>
+        <source>Could not put the new version in place of %1.</source>
+        <translation>Не вдалося поставити нову версію на місце %1.</translation>
     </message>
 </context>
 <context>

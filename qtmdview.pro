@@ -4,7 +4,7 @@
 #
 #-------------------------------------------------
 
-QT       += core gui widgets
+QT       += core gui widgets network
 
 TARGET = qtmdview
 TEMPLATE = app
@@ -21,6 +21,10 @@ CONFIG += lrelease embed_translations
 
 INCLUDEPATH += $$PWD/src
 
+# the release this is, built in by build_all.yml: such a copy looks for newer ones (ReleaseCheck)
+RELEASE_TAG = $$(QTMDVIEW_RELEASE_TAG)
+!isEmpty(RELEASE_TAG): DEFINES += QTMDVIEW_RELEASE_TAG=\\\"$$RELEASE_TAG\\\"
+
 # Everything it needs besides Qt is in 3rdparty/ and built in: no library to find on any system,
 # and the same rendering everywhere (see 3rdparty/README.md)
 include(3rdparty/md4c.pri)
@@ -36,9 +40,11 @@ SOURCES += main.cpp \
     src/markdownrenderer.cpp \
     src/pdfexport.cpp \
     src/preferencesdialog.cpp \
+    src/releasecheck.cpp \
     src/sourceeditor.cpp \
     src/textfile.cpp \
-    src/touchgestures.cpp
+    src/touchgestures.cpp \
+    src/updater.cpp
 
 HEADERS += \
     src/appearance.h \
@@ -50,9 +56,11 @@ HEADERS += \
     src/markdownrenderer.h \
     src/pdfexport.h \
     src/preferencesdialog.h \
+    src/releasecheck.h \
     src/sourceeditor.h \
     src/textfile.h \
-    src/touchgestures.h
+    src/touchgestures.h \
+    src/updater.h
 
 RESOURCES += resources/qtmdview.qrc
 
@@ -78,6 +86,9 @@ android {
     isEmpty(ANDROID_VERSION_NAME): ANDROID_VERSION_NAME = 0
     ANDROID_VERSION_CODE = $$(QTMDVIEW_ANDROID_VERSION_CODE)
     isEmpty(ANDROID_VERSION_CODE): ANDROID_VERSION_CODE = 1
+    # OpenSSL, built by CI: Qt for Android has no HTTPS without it (the check for newer releases)
+    OPENSSL_LIBS = $$(QTMDVIEW_ANDROID_OPENSSL)
+    !isEmpty(OPENSSL_LIBS): ANDROID_EXTRA_LIBS += $$OPENSSL_LIBS/libcrypto_3.so $$OPENSSL_LIBS/libssl_3.so
     DISTFILES += android/AndroidManifest.xml android/src/io/github/coozoo/qtmdview/MdViewActivity.java
 }
 

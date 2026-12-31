@@ -5,6 +5,8 @@
 #include <QPainter>
 #include <QPropertyAnimation>
 
+#include <algorithm>
+
 namespace {
 
 const int slideMs = 180;
@@ -25,7 +27,9 @@ ContentsPanel::ContentsPanel(QWidget *sheet, QWidget *area)
     m_animation->setEasingCurve(QEasingCurve::OutCubic);
     connect(m_animation, &QPropertyAnimation::valueChanged, this, qOverload<>(&QWidget::update));
     connect(m_animation, &QPropertyAnimation::finished, this, [this] {
-        if (!m_open)
+        if (m_open)
+            layoutSheet();  // the window may have been turned while it came down
+        else
             hide();
     });
     area->installEventFilter(this);
