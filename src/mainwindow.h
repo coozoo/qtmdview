@@ -1,5 +1,6 @@
 #pragma once
 
+#include "releasecheck.h"
 #include "textfile.h"
 
 #include <QFileSystemWatcher>
@@ -18,6 +19,7 @@ class QDockWidget;
 class QLabel;
 class QLineEdit;
 class QMenu;
+class QPushButton;
 class QSplitter;
 class QToolBar;
 
@@ -80,8 +82,10 @@ private:
     void updatePhoneIcons();
     // the document or the source, each coming to where the other was
     void showOnPhone(Mode mode);
-    // wider than high: room for the source and the document side by side
+    // wider than high: the source and the document side by side in Split, else one above the other
     bool phoneWide() const { return width() > height(); }
+    // the big Open button, on the empty page while no file is open
+    void updateOpenButton();
     bool contentsShown() const;
     void loadSettings();
     void saveSettings() const;
@@ -146,6 +150,12 @@ private:
     void updateTitle();
     void about();
 
+    // Whether a newer release is out: told when asked for, else only as a link in the status bar
+    // (a line in the phone's menu) and an item in Help
+    void checkForUpdates(bool asked);
+    void showNewRelease();
+    void updateTo(const ReleaseCheck::Release &release);
+
     QSplitter *m_splitter = nullptr;
     SourceEditor *m_editor = nullptr;
     DocumentView *m_view = nullptr;
@@ -165,6 +175,13 @@ private:
     QToolBar *m_mainBar = nullptr;
     QAction *m_findAction = nullptr;
     QAction *m_openAction = nullptr;
+    QPushButton *m_openButton = nullptr;
+
+    ReleaseCheck *m_releaseCheck = nullptr;
+    ReleaseCheck::Release m_newRelease;  // a newer one found; invalid when none
+    bool m_updateAsked = false;          // the check under way was asked for: its answer is told
+    QLabel *m_updateLabel = nullptr;     // in the status bar while there is a newer one
+    QAction *m_updateAction = nullptr;
     QAction *m_renderedAction = nullptr;
     QAction *m_splitAction = nullptr;
     QAction *m_sourceAction = nullptr;
@@ -199,6 +216,5 @@ private:
     double m_editorPan = 0;  // a finger's movement in the source not yet a whole line
     QPoint m_barPressPos;    // where the phone's bar was pressed: a pull from it brings the contents
     bool m_barPulled = false;
-    bool m_splitWhenWide = false;  // Split, left for the source when the phone was turned upright
     QFileSystemWatcher m_watcher;
 };

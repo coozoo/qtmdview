@@ -8,12 +8,16 @@
 #include "preferencesdialog.h"
 #include "sourceeditor.h"
 #include "touchgestures.h"
+#include "updater.h"
 
 #include <QAction>
 #include <QActionGroup>
 #include <QApplication>
 #include <QCloseEvent>
+#include <QDateTime>
 #include <QDesktopServices>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QDockWidget>
 #include <QDragEnterEvent>
@@ -32,6 +36,8 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPlainTextEdit>
+#include <QProcess>
+#include <QPushButton>
 #include <QRegularExpression>
 #include <QScroller>
 #include <QScrollBar>
@@ -40,6 +46,7 @@
 #include <QStatusBar>
 #include <QStyleHints>
 #include <QTextBlock>
+#include <QTextBrowser>
 #include <QToolBar>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -59,6 +66,13 @@ const int diskSettleMs = 100;    // after a change on disk, before the file is r
 const QSize defaultWindowSize(1100, 800);
 const QSize phoneWindowSize(400, 820);  // the phone's layout tried on the desktop
 const int barPullDistances = 3;  // a pull from the phone's bar this many drag distances long
+const int updateCheckDelayMs = 8000;  // after the start, the window first
+const int updateCheckHours = 20;      // once a day, give or take
+const QSize releaseNotesSize(560, 440);
+const double openButtonScale = 1.4;  // the empty page's Open button, larger than the others
+const char dailyCheckKey[] = "update/daily";
+const char lastCheckKey[] = "update/lastCheck";
+const char skippedReleaseKey[] = "update/skipped";
 #ifdef Q_OS_ANDROID
 bool phoneAsked = true;
 #else
@@ -238,6 +252,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_editor, &QPlainTextEdit::textChanged, this, [this] {
         m_viewStale = true;
         m_editTimer.start();
+        updateOpenButton();  // gone with the first letter of a new document
     });
     connect(m_editor->document(), &QTextDocument::modificationChanged, this, &QMainWindow::setWindowModified);
     // one way only, the view after the source: two following each other jump
@@ -298,14 +313,67 @@ MainWindow::MainWindow(QWidget *parent)
     m_countLabel->setContentsMargins(6, 0, 6, 0);
     statusBar()->addPermanentWidget(m_positionLabel);
     statusBar()->addPermanentWidget(m_countLabel);
+
+    // a newer release: a link in the status bar and an item in Help, nothing that pops up
+    m_releaseCheck = new ReleaseCheck(this);
+    connect(m_releaseCheck, &ReleaseCheck::newer, this, [this](const ReleaseCheck::Release &release) {
+        m_newRelease = release;
+        const bool skipped = release.tag == QSettings().value(QString::fromLatin1(skippedReleaseKey)).toString();
+        if (!skipped || m_updateAsked) {
+            const QString text = tr("Version %1 is available").arg(release.version);
+            m_updateLabel->setText(QStringLiteral("<a href=\"#\">%1</a>").arg(text.toHtmlEscaped()));
+            m_updateLabel->setVisible(!m_phone);
+            m_updateAction->setText(tr("Update to Version %1...").arg(release.version));
+            m_updateAction->setVisible(true);
+            if (m_phone && !m_updateAsked)  // no status bar to keep a link in
+                statusBar()->showMessage(text, longMessageMs);
+        }
+        if (m_updateAsked)
+            showNewRelease();
+    });
+    connect(m_releaseCheck, &ReleaseCheck::upToDate, this, [this] {
+        if (m_updateAsked)
+            QMessageBox::information(this, tr("Check for Updates"),
+                                     tr("This is the latest version, %1.").arg(QApplication::applicationVersion()));
+    });
+    connect(m_releaseCheck, &ReleaseCheck::failed, this, [this](const QString &why) {
+        if (m_updateAsked)
+            showError(tr("Check for Updates"), tr("Could not find out about newer versions: %1").arg(why));
+    });
+    m_updateLabel = new QLabel(this);
+    m_updateLabel->setTextFormat(Qt::RichText);
+    m_updateLabel->setToolTip(tr("What is new, and how to get it"));
+    m_updateLabel->setContentsMargins(6, 0, 6, 0);
+    m_updateLabel->hide();
+    connect(m_updateLabel, &QLabel::linkActivated, this, &MainWindow::showNewRelease);
+    statusBar()->addPermanentWidget(m_updateLabel);
     connect(m_editor, &QPlainTextEdit::cursorPositionChanged, this, &MainWindow::highlightCurrentLine);
     connect(m_editor, &QPlainTextEdit::cursorPositionChanged, this, &MainWindow::updatePosition);
     connect(m_editor, &QPlainTextEdit::selectionChanged, this, &MainWindow::updatePosition);
 
     createActions();
+
+    // On the empty page, while no file is open: Open, big and in the middle, for whoever does not
+    // know where to look for it (on a phone above all)
+    m_openButton = new QPushButton(tr("Open a Markdown File..."), m_view);
+    m_openButton->setStyleSheet(QStringLiteral("QPushButton { padding: 14px 28px; }"));
+    QFont openFont = m_openButton->font();
+    openFont.setPointSizeF(openFont.pointSizeF() * openButtonScale);
+    m_openButton->setFont(openFont);
+    m_openButton->setCursor(Qt::PointingHandCursor);
+    m_openButton->hide();
+    connect(m_openButton, &QPushButton::clicked, this, &MainWindow::open);
+    m_view->installEventFilter(this);
+
     if (m_phone)
         setupPhoneLayout();
     loadSettings();
+    // once a day, a while after the start, when this copy knows which release it is
+    const QDateTime lastCheck = QSettings().value(QString::fromLatin1(lastCheckKey)).toDateTime();
+    if (!ReleaseCheck::currentTag().isEmpty() && QSettings().value(QString::fromLatin1(dailyCheckKey), true).toBool()
+        && (!lastCheck.isValid() || lastCheck.secsTo(QDateTime::currentDateTime()) > updateCheckHours * 3600)) {
+        QTimer::singleShot(updateCheckDelayMs, this, [this] { checkForUpdates(false); });
+    }
     m_viewStale = true;  // the empty page, in the theme's colours, drawn when shown
     updateCounts(QString());
     setMode(Mode::Rendered);
@@ -457,6 +525,18 @@ void MainWindow::createActions()
     // ---------------------------------------------------------------- Help
     QMenu *help = menuBar()->addMenu(tr("&Help"));
     help->addAction(QIcon::fromTheme(QStringLiteral("help-about")), tr("&About"), this, &MainWindow::about);
+    help->addAction(QIcon::fromTheme(QStringLiteral("view-refresh")), tr("Check for &Updates..."), this,
+                    [this] { checkForUpdates(true); });
+    m_updateAction = help->addAction(QIcon::fromTheme(QStringLiteral("go-next")), QString(), this,
+                                     &MainWindow::showNewRelease);
+    m_updateAction->setVisible(false);
+    // only a release build looks by itself, so only there can it be turned off
+    if (!ReleaseCheck::currentTag().isEmpty()) {
+        QAction *daily = help->addAction(tr("Look for Updates Once a &Day"));
+        daily->setCheckable(true);
+        daily->setChecked(QSettings().value(QString::fromLatin1(dailyCheckKey), true).toBool());
+        connect(daily, &QAction::toggled, this, [](bool on) { QSettings().setValue(QString::fromLatin1(dailyCheckKey), on); });
+    }
     help->addSeparator();
     const auto addLink = [help](const QIcon &icon, const QString &text, const char *url) {
         connect(help->addAction(icon, text), &QAction::triggered, help,
@@ -675,6 +755,7 @@ void MainWindow::setText(const TextFile::Decoded &decoded)
     m_viewStale = true;
     updateHeadings(decoded.text);
     updateCounts(decoded.text);
+    updateOpenButton();
 }
 
 void MainWindow::setCrlf(bool crlf)
@@ -725,13 +806,22 @@ QString MainWindow::exportPath(const QString &title, const QString &suffix, cons
     return QFileDialog::getSaveFileName(this, title, base.path() + u'/' + base.completeBaseName() + u'.' + suffix, filter);
 }
 
+void MainWindow::updateOpenButton()
+{
+    if (!m_openButton)
+        return;
+    const bool empty = m_path.isEmpty() && m_editor->document()->isEmpty();
+    m_openButton->setVisible(empty);
+    if (empty) {
+        m_openButton->adjustSize();
+        const QRect area = m_view->rect();
+        m_openButton->move(area.center() - m_openButton->rect().center());
+        m_openButton->raise();
+    }
+}
+
 void MainWindow::setMode(Mode mode)
 {
-    if (m_phone && mode == Mode::Split && !phoneWide()) {
-        // no room for both side by side: the source, and Split again once the phone is turned
-        m_splitWhenWide = true;
-        mode = Mode::Source;
-    }
     // From the view alone to the source beside it: the source comes to what was being read, and
     // the view stays there (it would follow the source, wherever that was, often the top). Once
     // the source is shown and laid out it can be scrolled; until then the view does not follow.
@@ -1224,6 +1314,7 @@ void MainWindow::setCurrentFile(const QString &path)
     m_path = path;
     watch(path);
     updateTitle();
+    updateOpenButton();
 }
 
 void MainWindow::exportHtml()
@@ -1380,6 +1471,107 @@ void MainWindow::about()
                        + QStringLiteral("</p>"));
 }
 
+void MainWindow::checkForUpdates(bool asked)
+{
+    if (ReleaseCheck::currentTag().isEmpty()) {
+        if (asked) {
+            QMessageBox::information(this, tr("Check for Updates"),
+                                     tr("This copy was not built for a release (it is a development build or a "
+                                        "distribution's package, which the system updates), so it cannot tell how new "
+                                        "it is. The releases are <a href=\"%1\">here</a>.")
+                                         .arg(ReleaseCheck::releasesPage().toString()));
+        }
+        return;
+    }
+    m_updateAsked = asked;
+    QSettings().setValue(QString::fromLatin1(lastCheckKey), QDateTime::currentDateTime());
+    m_releaseCheck->check();
+}
+
+void MainWindow::showNewRelease()
+{
+    if (!m_newRelease.isValid())
+        return;
+    const ReleaseCheck::Release release = m_newRelease;
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Version %1").arg(release.version));
+    auto *layout = new QVBoxLayout(&dialog);
+    QString ourBuild;
+    ReleaseCheck::parseTag(ReleaseCheck::currentTag(), nullptr, &ourBuild);
+    const auto day = [](const QString &built) {
+        return QLocale().toString(QDateTime::fromString(built, QStringLiteral("yyyyMMddHHmm")).date(), QLocale::ShortFormat);
+    };
+    auto *intro = new QLabel(tr("Version %1 of %2 is out, made on %3. This one is %4, of %5.")
+                                 .arg(release.version, QApplication::applicationDisplayName(), day(release.built),
+                                      QApplication::applicationVersion(), day(ourBuild)),
+                             &dialog);
+    intro->setWordWrap(true);
+    layout->addWidget(intro);
+    auto *notes = new QTextBrowser(&dialog);
+    notes->setOpenExternalLinks(true);
+    notes->setMarkdown(release.notes.isEmpty() ? tr("No notes came with it.") : release.notes);
+    layout->addWidget(notes, 1);
+    auto *buttons = new QDialogButtonBox(&dialog);
+    // an AppImage and an installed copy replace themselves; the others are pointed to the page
+    const bool updates = Updater::assetFor(release) != nullptr;
+    if (updates) {
+        QPushButton *update = buttons->addButton(tr("Update Now"), QDialogButtonBox::AcceptRole);
+        update->setDefault(true);
+        connect(update, &QPushButton::clicked, &dialog, [this, &dialog, release] {
+            dialog.accept();
+            updateTo(release);
+        });
+    }
+    QPushButton *page = buttons->addButton(tr("Open the Release Page"), QDialogButtonBox::AcceptRole);
+    page->setDefault(!updates);
+    QPushButton *skip = buttons->addButton(tr("Skip This Version"), QDialogButtonBox::DestructiveRole);
+    buttons->addButton(tr("Later"), QDialogButtonBox::RejectRole);
+    connect(page, &QPushButton::clicked, &dialog, [&dialog, release] {
+        QDesktopServices::openUrl(release.page.isValid() ? release.page : ReleaseCheck::releasesPage());
+        dialog.accept();
+    });
+    connect(skip, &QPushButton::clicked, &dialog, [this, &dialog, release] {
+        // not shown again until a newer one comes
+        QSettings().setValue(QString::fromLatin1(skippedReleaseKey), release.tag);
+        m_updateLabel->hide();
+        m_updateAction->setVisible(false);
+        dialog.reject();
+    });
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+    dialog.resize(releaseNotesSize);
+    dialog.exec();
+}
+
+void MainWindow::updateTo(const ReleaseCheck::Release &release)
+{
+    const Updater::Next next = Updater::prepare(this, release);
+    if (!next.isValid())
+        return;
+    if (Updater::kind() == Updater::Kind::AppImage) {
+        m_updateLabel->hide();
+        m_updateAction->setVisible(false);
+        if (QMessageBox::question(this, tr("Update"), tr("Version %1 is in place. Restart now to use it?").arg(release.version))
+            != QMessageBox::Yes) {
+            statusBar()->showMessage(tr("Version %1 starts the next time the program does.").arg(release.version),
+                                     longMessageMs);
+            return;
+        }
+    }
+    // the installer waits for the program to end; unsaved changes are asked about first, and the
+    // window stays if the new version does not start
+    if (!maybeSave())
+        return;
+    if (!QProcess::startDetached(next.program, next.arguments)) {
+        showError(tr("Update"), tr("Could not start %1. Start it by hand, or take the new version from the release page.")
+                                    .arg(QDir::toNativeSeparators(next.program)));
+        return;
+    }
+    // saved or let go already: not asked about again as the windows close
+    m_editor->document()->setModified(false);
+    QApplication::closeAllWindows();
+}
+
 void MainWindow::closeEvent(QCloseEvent *event)
 {
     if (!maybeSave()) {
@@ -1470,7 +1662,7 @@ void MainWindow::setupPhoneLayout()
         }
     };
     keepShortcuts(menuBar()->actions());
-    m_editMode = Mode::Source;  // Split only when the phone is wide (placePhoneBar)
+    m_editMode = Mode::Source;  // the source alone, as the swipe brings it; Split is a tap away
     setContextMenuPolicy(Qt::NoContextMenu);  // no list of bars to hide
 
     // a line for a message while there is one, rather than the position and the counts
@@ -1525,6 +1717,7 @@ void MainWindow::setupPhoneLayout()
     m_phoneBar->addAction(m_findAction);
     auto *more = new QMenu(this);
     more->addActions(menuBar()->actions());
+    more->addAction(m_updateAction);  // seen at once while there is a newer version
     m_moreAction = new QAction(tr("More"), this);
     m_moreAction->setMenu(more);
     m_phoneBar->addAction(m_moreAction);
@@ -1553,15 +1746,8 @@ void MainWindow::placePhoneBar()
     const Qt::ToolBarArea area = wide ? Qt::LeftToolBarArea : Qt::TopToolBarArea;
     if (toolBarArea(m_phoneBar) != area)
         addToolBar(area, m_phoneBar);
-    // Split while there is room: turned upright it leaves the source, and comes back turned again
-    m_splitAction->setVisible(wide);
-    if (!wide && m_mode == Mode::Split) {
-        setMode(Mode::Split);  // the source, Split remembered
-    } else if (wide && m_splitWhenWide) {
-        m_splitWhenWide = false;
-        if (m_mode == Mode::Source)
-            setMode(Mode::Split);
-    }
+    // Split side by side when turned, upright the source above the document
+    m_splitter->setOrientation(wide ? Qt::Horizontal : Qt::Vertical);
 }
 
 void MainWindow::updatePhoneIcons()
@@ -1577,7 +1763,6 @@ void MainWindow::updatePhoneIcons()
 
 void MainWindow::showOnPhone(Mode mode)
 {
-    m_splitWhenWide = false;  // chosen now: turning the phone does not bring Split back
     if (mode == m_mode)
         return;
     if (mode == Mode::Source) {
@@ -1632,6 +1817,8 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
     // a pull from the phone's bar into the page (down from the top, sideways from the side)
     // brings the contents down
     const QEvent::Type type = event->type();
+    if (watched == m_view && type == QEvent::Resize)
+        updateOpenButton();
     if (watched == m_phoneBar && type == QEvent::ChildAdded) {  // a button made later pulls too
         if (auto *child = qobject_cast<QWidget *>(static_cast<QChildEvent *>(event)->child()))
             child->installEventFilter(this);

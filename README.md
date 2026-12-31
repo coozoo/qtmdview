@@ -36,10 +36,15 @@ A Markdown viewer that is an editor when asked. A file opens **rendered**, to be
 * Find in the document or in the source; a status bar with the line, the column and the counts
 * The system's colors, or light or dark ones, and any Qt style (*Edit → Preferences*);
   English and Ukrainian. A plain window with the system's title bar
+* Tells when a newer release is out (*Help → Check for Updates*, and once a day unless switched
+  off): the AppImage and the Windows installer update themselves, checked against GitHub's
+  checksum; the zip, macOS and Android get the release page. Packages from Copr and the PPA are
+  updated by the system
 * On Android, a phone's layout: the document or the source, one at a time, swiped from one to the
-  other; turned sideways, the bar goes to the side and Split shows both; the contents pulled down
-  from the bar; a finger scrolls, a long press selects. Opens Markdown files from its Open button
-  or a file manager (*Open with*) and saves them back
+  other, or both in Split (one above the other, side by side when turned, the bar then at the
+  side); the contents pulled down from the bar; a finger scrolls, a long press selects. Opens
+  Markdown files from its Open button or a file manager (*Open with*) and saves them back
+* With no file open, a big *Open a Markdown File* button in the middle of the page
 
 Drawn by [litehtml](https://github.com/litehtml/litehtml), a small HTML/CSS engine: no web
 browser inside, and the program is a few megabytes.

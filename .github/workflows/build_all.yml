@@ -134,8 +134,8 @@ jobs:
     needs: create_release
     runs-on: ${{ matrix.config.os }}
     env:
-      # the release's tag, for a check of newer releases the program may get one day; artifacts
-      # of other branches are no releases
+      # the release's tag, for the program's check of newer releases; artifacts of other branches
+      # are no releases
       QTMDVIEW_RELEASE_TAG: ${{ github.ref == 'refs/heads/main' && needs.create_release.outputs.release_tag || '' }}
     strategy:
       fail-fast: false
@@ -239,6 +239,14 @@ jobs:
           # the folder holding Qt's plugins/; not whatever QTDIR the machine has
           QTDIR=/usr/lib/x86_64-linux-gnu/qt6 ./appimagetool-*.AppImage deploy appdir/usr/share/applications/*.desktop
           find appdir -name 'libqxcb.so' | grep -q . || { echo "::error::No xcb platform plugin in the AppImage"; exit 1; }
+          # HTTPS for the check of newer releases: Qt's TLS plugin, if go-appimage did not bring it
+          # (OpenSSL itself is the system's, as on any desktop)
+          if ! find appdir -name 'libqopensslbackend.so' | grep -q .; then
+            PLUGINS=$(dirname "$(find appdir -type d -path '*/plugins/platforms' | head -n 1)")
+            mkdir -p "$PLUGINS/tls"
+            cp /usr/lib/x86_64-linux-gnu/qt6/plugins/tls/libqopensslbackend.so "$PLUGINS/tls/" \
+              || { echo "::error::No TLS plugin for the AppImage"; exit 1; }
+          fi
           # Qt finds the plugins only when AppRun tells it where they are
           python3 tools/appimage/patch-apprun.py appdir/AppRun
           VERSION=${{ steps.build.outputs.VER_TAG_NAME }} ./appimagetool-*.AppImage ./appdir
@@ -433,6 +441,8 @@ jobs:
             [ "$added" = 0 ] && break
           done
           [ -e release/platforms/qwindows.dll ] || { echo "::error::No windows platform plugin"; exit 1; }
+          # HTTPS for the check of newer releases (windeployqt brings the TLS plugins with QtNetwork)
+          ls release/tls/*.dll > /dev/null 2>&1 || { echo "::error::No TLS plugin"; exit 1; }
           mv release ${{ steps.buildwin.outputs.APP_NAME }}_${{ steps.buildwin.outputs.VER_TAG_NAME }}_WIN64; 7z -tzip a ${{ steps.buildwin.outputs.APP_NAME }}_${{ steps.buildwin.outputs.VER_TAG_NAME }}_WIN64.zip ./${{ steps.buildwin.outputs.APP_NAME }}_${{ steps.buildwin.outputs.VER_TAG_NAME }}_WIN64/
           # the same folder as an installer, for those who would rather install than unpack
           MAKENSIS=$ROOTMSYS/bin/makensis.exe windows/make-installer.sh \
@@ -493,6 +503,10 @@ jobs:
       # the Android that Qt 6.10 is made for (its target): the newest on the build machine can be
       # a preview that Gradle does not take
       ANDROID_PLATFORM: android-36
+      # for HTTPS (the check of newer releases): Qt for Android loads it but does not come with it
+      OPENSSL_VERSION: 3.5.9
+      # built in, as on the desktop: a release then tells when a newer one is out
+      QTMDVIEW_RELEASE_TAG: ${{ github.ref == 'refs/heads/main' && needs.create_release.outputs.release_tag || '' }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -528,6 +542,12 @@ jobs:
           target: android
           arch: android_arm64_v8a
           cache: true
+      - name: OpenSSL for Android (kept between runs)
+        id: openssl
+        uses: actions/cache@v6
+        with:
+          path: openssl-android
+          key: openssl-${{ env.OPENSSL_VERSION }}-arm64-ndk${{ env.NDK_VERSION }}-variant
       - name: Gradle downloads (kept between runs)
         uses: actions/cache@v6
         with:
@@ -552,6 +572,24 @@ jobs:
           fi
           export ANDROID_NDK_ROOT="$ANDROID_SDK_ROOT/ndk/$NDK_VERSION"
           HOST_BIN=$(dirname "$QT_ROOT_DIR")/gcc_64/bin
+          # OpenSSL from its source, named with _3 (what Qt looks for) so that Android's own libssl
+          # is not taken for it; the names from OpenSSL's own build (shlib_variant), as trackrideviz
+          export QTMDVIEW_ANDROID_OPENSSL="$PWD/openssl-android"
+          if [ "${{ steps.openssl.outputs.cache-hit }}" != "true" ]; then
+            curl -sSfL "https://github.com/openssl/openssl/releases/download/openssl-$OPENSSL_VERSION/openssl-$OPENSSL_VERSION.tar.gz" | tar xz
+            (
+              cd "openssl-$OPENSSL_VERSION"
+              export PATH="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+              printf '%s\n' 'my %targets = (' \
+                '    "android-qt-arm64" => { inherit_from => [ "android-arm64" ], shlib_variant => "_3" },' \
+                ');' > qt-android.conf
+              ./Configure --config=qt-android.conf android-qt-arm64 shared -D__ANDROID_API__=28 no-tests no-docs > /dev/null
+              make -j$(nproc) build_libs > /dev/null
+              mkdir -p "$QTMDVIEW_ANDROID_OPENSSL"
+              cp libcrypto_3.so libssl_3.so "$QTMDVIEW_ANDROID_OPENSSL/"
+            )
+          fi
+          ls -l "$QTMDVIEW_ANDROID_OPENSSL"
           echo "Qt: $QT_ROOT_DIR, NDK: $ANDROID_NDK_ROOT, platform: $ANDROID_PLATFORM"
           mkdir -p build-android && cd build-android
           "$QT_ROOT_DIR/bin/qmake" ../qtmdview.pro CONFIG+=release
