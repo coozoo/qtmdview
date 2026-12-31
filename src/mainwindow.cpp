@@ -1771,6 +1771,27 @@ void MainWindow::setupPhoneLayout()
     m_editor->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_viewGestures->setEnabled(true);
     m_editorGestures->setEnabled(true);
+    // the source has Android's own selection, with its handles and menu
+    m_editorGestures->setHoldSelects(false);
+
+    // no menu to copy the view's selection from: a button for it, at the top while there is one
+    m_copyButton = new QPushButton(tr("Copy"), m_view);
+    m_copyButton->setStyleSheet(QStringLiteral("QPushButton { padding: 10px 24px; }"));
+    m_copyButton->hide();
+    connect(m_copyButton, &QPushButton::clicked, this, [this] {
+        m_view->copy();
+        m_copyButton->hide();
+        statusBar()->showMessage(tr("Copied"), messageMs);
+    });
+    connect(m_view, &DocumentView::selectionMade, this, [this] {
+        m_copyButton->adjustSize();
+        m_copyButton->move((m_view->width() - m_copyButton->width()) / 2, m_view->viewport()->y() + 8);
+        m_copyButton->show();
+        m_copyButton->raise();
+    });
+    // (an ordinary widget over the page: while shown, each step of a scroll copies the window)
+    connect(m_view, &DocumentView::clicked, m_copyButton, &QWidget::hide);
+    connect(m_view->verticalScrollBar(), &QScrollBar::valueChanged, m_copyButton, &QWidget::hide);
 }
 
 void MainWindow::placePhoneBar()

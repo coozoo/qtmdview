@@ -563,6 +563,10 @@ It is shown read-only, so that saving cannot put those marks into it for good. S
         <source>More</source>
         <translation>Більше</translation>
     </message>
+    <message>
+        <source>Copy</source>
+        <translation>Копіювати</translation>
+    </message>
 </context>
 <context>
     <name>MarkdownRenderer</name>

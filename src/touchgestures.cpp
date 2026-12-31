@@ -42,6 +42,10 @@ TouchGestures::TouchGestures(QAbstractScrollArea *area, ScrollBy scrollBy, Scrol
     connect(&m_holdTimer, &QTimer::timeout, this, [this] {
         if (m_state != State::Pressed)
             return;
+        if (!m_holdSelects) {
+            m_state = State::Held;
+            return;
+        }
         m_state = State::Passing;
         replayPress();
     });

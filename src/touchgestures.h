@@ -34,6 +34,9 @@ public:
 
     void setEnabled(bool enabled);
     void setPinch(Pinch pinch);
+    // a press held still starts the widget's selection (on); off, it is left to the system's own
+    // (Android's handles and menu, over a text editor), the finger then doing nothing until lifted
+    void setHoldSelects(bool selects) { m_holdSelects = selects; }
 
 signals:
     // a swipe: the finger went to the left, or to the right
@@ -53,6 +56,7 @@ private:
         Sideways,  // a code block
         Swiping,
         Passing,   // the widget's own: a selection after a long press
+        Held,      // a long press left to the system's selection
     };
 
     // a window's touches: true when taken for a pinch
@@ -76,6 +80,7 @@ private:
     bool m_enabled = false;
     bool m_acceptedTouch = false;  // the viewport's own, before it was enabled
     bool m_replaying = false;
+    bool m_holdSelects = true;
     State m_state = State::Idle;
     QPoint m_pressPos;
     QPoint m_pressGlobalPos;

@@ -176,6 +176,7 @@ private:
     QAction *m_findAction = nullptr;
     QAction *m_openAction = nullptr;
     QPushButton *m_openButton = nullptr;
+    QPushButton *m_copyButton = nullptr;  // on a phone, over the view while something is selected
 
     ReleaseCheck *m_releaseCheck = nullptr;
     ReleaseCheck::Release m_newRelease;  // a newer one found; invalid when none

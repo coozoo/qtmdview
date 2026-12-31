@@ -548,6 +548,10 @@ It is shown read-only, so that saving cannot put those marks into it for good. S
         <source>More</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Copy</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>MarkdownRenderer</name>
