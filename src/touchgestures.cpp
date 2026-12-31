@@ -3,9 +3,11 @@
 #include <QAbstractScrollArea>
 #include <QCoreApplication>
 #include <QGuiApplication>
+#include <QLineF>
 #include <QMouseEvent>
 #include <QScreen>
 #include <QStyleHints>
+#include <QTouchEvent>
 
 #include <cmath>
 
@@ -20,6 +22,7 @@ const int stillMs = 120;          // the finger held this long before it is lift
 const double velocitySmoothing = 0.6;  // the newest move's share of the speed
 const int swipeFraction = 5;       // a swipe goes across at least a fifth of the area...
 const int swipeMinDistances = 4;   // ...and at least this many drag distances
+const double minPinchDistance = 1;  // pixels between the fingers, below which there is no factor
 
 int dragDistance()
 {
@@ -60,8 +63,20 @@ void TouchGestures::setEnabled(bool enabled)
     if (enabled)
         m_acceptedTouch = viewport->testAttribute(Qt::WA_AcceptTouchEvents);
     viewport->setAttribute(Qt::WA_AcceptTouchEvents, enabled ? false : m_acceptedTouch);
+    // the window's touches, for a pinch, before Qt makes mouse events of them
+    if (enabled && m_pinch)
+        qApp->installEventFilter(this);
+    else
+        qApp->removeEventFilter(this);
     if (!enabled)
         stop();
+}
+
+void TouchGestures::setPinch(Pinch pinch)
+{
+    m_pinch = std::move(pinch);
+    if (m_enabled && m_pinch)
+        qApp->installEventFilter(this);
 }
 
 void TouchGestures::stop()
@@ -91,8 +106,23 @@ void TouchGestures::flushPan()
 
 bool TouchGestures::eventFilter(QObject *watched, QEvent *event)
 {
-    if (!m_enabled || m_replaying || watched != m_area->viewport())
+    if (!m_enabled || m_replaying)
         return false;
+    switch (event->type()) {
+    case QEvent::TouchBegin:
+    case QEvent::TouchUpdate:
+    case QEvent::TouchEnd:
+    case QEvent::TouchCancel:
+        return watched->isWindowType() && touch(static_cast<QTouchEvent *>(event));
+    default:
+        break;
+    }
+    if (watched != m_area->viewport())
+        return false;
+    if (m_swallowRelease && event->type() == QEvent::MouseButtonRelease) {
+        m_swallowRelease = false;
+        return true;
+    }
     switch (event->type()) {
     case QEvent::MouseButtonPress:
     case QEvent::MouseButtonDblClick: {  // a second tap is a tap too
@@ -123,8 +153,49 @@ bool TouchGestures::eventFilter(QObject *watched, QEvent *event)
     }
 }
 
+bool TouchGestures::touch(QTouchEvent *event)
+{
+    if (!m_pinch)
+        return false;
+    QList<QPointF> down;
+    for (const QEventPoint &point : event->points()) {
+        if (point.state() != QEventPoint::Released)
+            down.append(point.globalPosition());
+    }
+    const bool ended = event->type() == QEvent::TouchEnd || event->type() == QEvent::TouchCancel;
+    QWidget *viewport = m_area->viewport();
+    const auto center = [&] { return viewport->mapFromGlobal(((down.at(0) + down.at(1)) / 2).toPoint()); };
+    const auto distance = [&] { return QLineF(down.at(0), down.at(1)).length(); };
+    if (!m_pinching) {
+        if (ended || down.size() < 2 || !viewport->isVisible() || !viewport->rect().contains(center()))
+            return false;
+        stop();  // the first finger's drag (or press) forgotten
+        m_pinching = true;
+        m_pinchDone = false;
+        m_pinchStartDistance = (std::max)(minPinchDistance, distance());
+        m_pinchFactor = 1;
+        m_pinchCenter = center();
+        return true;
+    }
+    if (!m_pinchDone && down.size() >= 2) {
+        m_pinchFactor = distance() / m_pinchStartDistance;
+        m_pinchCenter = center();
+        m_pinch(m_pinchFactor, m_pinchCenter, false);
+    } else if (!m_pinchDone) {
+        m_pinchDone = true;
+        m_pinch(m_pinchFactor, m_pinchCenter, true);
+    }
+    if (!ended)
+        return true;  // the finger left: nothing until it is lifted too
+    // Qt makes a release of the touch's end, for the press it made of its beginning
+    m_pinching = false;
+    m_swallowRelease = true;
+    return false;
+}
+
 void TouchGestures::press(const QPoint &pos, const QPoint &globalPos)
 {
+    m_swallowRelease = false;
     m_stoppedGlide = m_glideTimer.isActive();
     m_glideTimer.stop();  // a finger on a gliding page holds it
     m_state = State::Pressed;

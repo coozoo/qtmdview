@@ -29,6 +29,9 @@ namespace {
 const qint64 maxResourceSize = 64 * 1024 * 1024;
 const int wheelStep = 120;  // QWheelEvent's angle for one notch
 const int wheelPixels = 48;  // how far a code block scrolls sideways for one notch
+const int tileHeight = 256;  // in the viewport's pixels
+const int tilesKeptAround = 1;  // above and below those in sight
+
 // A scroll bar drawn with each step has the whole window's image copied each time (it is beside
 // the OpenGL page): drawn this often at most, the page itself moving with every step
 const int scrollBarFrameMs = 50;
@@ -506,16 +509,98 @@ bool DocumentView::viewportEvent(QEvent *event)
 void DocumentView::paintWhole()
 {
     const QRect all = viewport()->rect();
-    {
-        QPainter painter(viewport());
+    const qreal scale = viewport()->devicePixelRatioF();
+    const int scrollX = horizontalScrollBar()->value();
+    if (all.width() != m_tilesWidth || scale != m_tilesScale || scrollX != m_tilesScrollX) {
+        m_tiles.clear();
+        m_tilesWidth = all.width();
+        m_tilesScale = scale;
+        m_tilesScrollX = scrollX;
+    }
+    // the page's top on a whole device pixel: the tiles drawn on the screen's pixels exactly
+    const double top = std::round(verticalScrollBar()->value() * zoomFactor() * scale) / scale;
+    // in a pinch, the part of the page shown about its centre, larger or smaller
+    const double pinch = m_pinchFactor;
+    const double centerY = m_pinchCenter.y();
+    const int first = (std::max)(0, int((top + centerY - centerY / pinch) / tileHeight));
+    const int last = int((top + centerY + (all.height() - centerY) / pinch) / tileHeight);
+    for (auto it = m_tiles.begin(); it != m_tiles.end();) {
+        if (it.key() < first - tilesKeptAround || it.key() > last + tilesKeptAround)
+            it = m_tiles.erase(it);
+        else
+            ++it;
+    }
+    QPainter painter(viewport());
+    if (pinch != 1) {
         painter.fillRect(all, viewport()->palette().color(QPalette::Base));
+        painter.save();
+        painter.translate(m_pinchCenter);
+        painter.scale(pinch, pinch);
+        painter.translate(-m_pinchCenter);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
     }
-    QPaintEvent whole(all);
-    QLiteHtmlWidget::paintEvent(&whole);
-    if (m_indicator) {
-        QPainter painter(viewport());
+    for (int index = first; index <= last; ++index) {
+        auto it = m_tiles.find(index);
+        if (it == m_tiles.end())
+            it = m_tiles.insert(index, drawTile(index, scale));
+        painter.drawImage(QPointF(0, index * tileHeight - top), it.value());
+    }
+    if (pinch != 1)
+        painter.restore();
+    if (m_indicator)
         m_indicator->draw(&painter);
+}
+
+QImage DocumentView::drawTile(int index, qreal scale) const
+{
+    // opaque: text drawn on it can be antialiased by subpixels where the system does that
+    QImage tile(QSize(viewport()->width(), tileHeight) * scale, QImage::Format_RGB32);
+    tile.setDevicePixelRatio(scale);
+    tile.fill(viewport()->palette().color(QPalette::Base));
+    QPainter painter(&tile);
+    const_cast<DocumentView *>(this)->drawPage(&painter, index * tileHeight, tileHeight);
+    return tile;
+}
+
+void DocumentView::pinch(double factor, const QPoint &center, bool done)
+{
+    const double before = zoomFactor();
+    const double after = std::clamp(before * factor, minZoom, maxZoom);
+    m_pinchFactor = 1;
+    if (!done) {
+        // only where OpenGL draws the page from its tiles; elsewhere the zoom waits for the end
+        if (m_glViewport) {
+            m_pinchFactor = after / before;
+            m_pinchCenter = center;
+            viewport()->update();
+        }
+        return;
     }
+    if (after == before) {
+        viewport()->update();
+        return;
+    }
+    // the source line under the fingers stays there
+    const double line = lineAt(verticalScrollBar()->value() + int(center.y() / before));
+    setZoom(after);
+    verticalScrollBar()->setValue(lineY(line) - int(center.y() / after));
+}
+
+void DocumentView::updateViewport(const QRect &rect)
+{
+    // the tiles under what changed drawn again
+    if (m_glViewport) {
+        if (rect.isNull()) {
+            m_tiles.clear();
+        } else {
+            const double top = verticalScrollBar()->value() * zoomFactor();
+            const int first = int((rect.top() - 1 + top) / tileHeight);
+            const int last = int((rect.bottom() + 1 + top) / tileHeight);
+            for (int index = first; index <= last; ++index)
+                m_tiles.remove(index);
+        }
+    }
+    QLiteHtmlWidget::updateViewport(rect);
 }
 
 bool DocumentView::eventFilter(QObject *watched, QEvent *event)

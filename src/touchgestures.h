@@ -8,12 +8,15 @@
 #include <functional>
 
 class QAbstractScrollArea;
+class QTouchEvent;
 
 // What a finger does over a scroll area, for the phone layout. A drag up or down scrolls the page,
 // which glides on after a flick; a drag sideways is a swipe, or scrolls what is under the finger
 // that scrolls sideways itself (a code block); a press held still starts a selection, which the
 // drag then makes; a tap is a click (a link, the cursor). Qt makes mouse events of the touches
-// that no widget takes, so the same works, and is tried, with a mouse.
+// that no widget takes, so the same works, and is tried, with a mouse. Two fingers moving apart
+// or together are a pinch, seen in the window's own touches (Qt makes no mouse events of a second
+// finger).
 class TouchGestures : public QObject
 {
     Q_OBJECT
@@ -23,9 +26,14 @@ public:
     // what is at a place in the viewport scrolled sideways by dx pixels; false if nothing did
     using ScrollSideways = std::function<bool(const QPoint &pos, int dx)>;
 
+    // a pinch: larger by `factor` from where it began, about `center` (in the viewport); `done`
+    // once the fingers are lifted
+    using Pinch = std::function<void(double factor, const QPoint &center, bool done)>;
+
     TouchGestures(QAbstractScrollArea *area, ScrollBy scrollBy, ScrollSideways sideways = {});
 
     void setEnabled(bool enabled);
+    void setPinch(Pinch pinch);
 
 signals:
     // a swipe: the finger went to the left, or to the right
@@ -45,6 +53,8 @@ private:
         Passing,   // the widget's own: a selection after a long press
     };
 
+    // a window's touches: true when taken for a pinch
+    bool touch(QTouchEvent *event);
     void press(const QPoint &pos, const QPoint &globalPos);
     void move(const QPoint &pos);
     // true when the widget is to have the release too (a tap, a selection)
@@ -80,4 +90,12 @@ private:
     // frames
     int m_pendingDy = 0;
     QTimer m_frameTimer;
+    Pinch m_pinch;
+    bool m_pinching = false;  // until the last finger is lifted
+    bool m_pinchDone = false;  // a finger lifted: what is left of the touch is not a drag
+    double m_pinchStartDistance = 0;
+    double m_pinchFactor = 1;
+    QPoint m_pinchCenter;
+    // the release Qt makes for the first finger after a pinch: no tap
+    bool m_swallowRelease = false;
 };

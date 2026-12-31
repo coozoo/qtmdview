@@ -23,6 +23,9 @@ public:
     // where OpenGL draws the text
     void setScrollIndicator();
 
+    // the text larger by `factor` (its font's size), within a readable range
+    void zoomBy(double factor);
+
 protected:
     void resizeEvent(QResizeEvent *event) override;
     void changeEvent(QEvent *event) override;

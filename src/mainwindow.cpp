@@ -223,6 +223,14 @@ MainWindow::MainWindow(QWidget *parent)
         bar->setValue(before + lines);
         return bar->value() != before;
     });
+    // two fingers: the page follows them as they move; the source, with its lines laid out
+    // again, once they are lifted
+    m_viewGestures->setPinch(
+        [this](double factor, const QPoint &center, bool done) { m_view->pinch(factor, center, done); });
+    m_editorGestures->setPinch([this](double factor, const QPoint &, bool done) {
+        if (done)
+            m_editor->zoomBy(factor);
+    });
     for (TouchGestures *gestures : {m_viewGestures, m_editorGestures}) {
         connect(gestures, &TouchGestures::swiped, this,
                 [this](bool towardsLeft) {

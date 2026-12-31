@@ -5,6 +5,8 @@
 
 #include <qlitehtmlwidget.h>
 
+#include <QHash>
+#include <QImage>
 #include <QScrollBar>
 #include <QTimer>
 #include <QUrl>
@@ -93,6 +95,11 @@ public:
     // where OpenGL draws the page
     void setScrollIndicator();
 
+    // A pinch going on: the page shown larger by `factor` about `center` (in the viewport), from
+    // what is drawn already; when `done`, the zoom made that much larger, laid out again, with the
+    // same text under `center`
+    void pinch(double factor, const QPoint &center, bool done);
+
 signals:
     // drawn anew: the headings may have changed
     void rendered();
@@ -110,6 +117,7 @@ protected:
     void changeEvent(QEvent *event) override;
     void showEvent(QShowEvent *event) override;
     bool viewportEvent(QEvent *event) override;
+    void updateViewport(const QRect &rect = QRect()) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
     void wheelEvent(QWheelEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
@@ -124,6 +132,20 @@ private:
     void paintWhole();
     bool m_glViewport = false;  // drawn by OpenGL, not into the window's image
     ScrollIndicator *m_indicator = nullptr;
+
+    // The page drawn by OpenGL is drawn in strips kept as pictures (tiles): a scroll puts those
+    // drawn already on the screen (the GPU keeps their textures), and draws only those coming into
+    // sight; a change draws again those it touches. Those out of reach are let go, so that what is
+    // kept is a few screens' worth, however long the document.
+    QImage drawTile(int index, qreal scale) const;
+    QHash<int, QImage> m_tiles;  // by their place down the page, in tileHeight steps
+    // what they were drawn for: another width, scale (device pixels) or sideways scroll draws all
+    // of them again
+    int m_tilesWidth = 0;
+    qreal m_tilesScale = 0;
+    int m_tilesScrollX = 0;
+    double m_pinchFactor = 1;  // a pinch going on: the tiles shown this much larger
+    QPoint m_pinchCenter;
     bool m_keepIndicator = false;  // the scroll position set back after drawing, not scrolled
     // the scroll bar drawn at most once in this long while the page scrolls by other means
     QTimer m_barTimer;

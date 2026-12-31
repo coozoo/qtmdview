@@ -42,8 +42,9 @@ A Markdown viewer that is an editor when asked. A file opens **rendered**, to be
   updated by the system
 * On Android, a phone's layout: the document or the source, one at a time, swiped from one to the
   other, or both in Split (one above the other, side by side when turned, the bar then at the
-  side); the contents pulled down from the bar; a finger scrolls, a long press selects. Opens
-  Markdown files from its Open button or a file manager (*Open with*) and saves them back
+  side); the contents pulled down from the bar; a finger scrolls, a long press selects, two
+  fingers zoom. Opens Markdown files from its Open button or a file manager (*Open with*) and
+  saves them back
 * With no file open, a big *Open a Markdown File* button in the middle of the page
 
 Drawn by [litehtml](https://github.com/litehtml/litehtml), a small HTML/CSS engine: no web

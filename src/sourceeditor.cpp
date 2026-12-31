@@ -15,6 +15,8 @@ namespace {
 const int numberPaddingLeft = 6;
 const int numberPaddingRight = 8;
 const int minDigits = 2;
+const double minPointSize = 6;
+const double maxPointSize = 48;
 
 class LineNumberArea : public QWidget
 {
@@ -143,6 +145,16 @@ void SourceEditor::paintLineNumbers(QPaintEvent *event)
         block = block.next();
         top = bottom;
     }
+}
+
+void SourceEditor::zoomBy(double factor)
+{
+    QFont larger = font();
+    const double size = larger.pointSizeF();
+    if (size <= 0)
+        return;  // set in pixels: left as it is
+    larger.setPointSizeF(std::clamp(size * factor, minPointSize, maxPointSize));
+    setFont(larger);
 }
 
 void SourceEditor::setScrollIndicator()
