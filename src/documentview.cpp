@@ -14,11 +14,13 @@
 #include <QOpenGLWidget>
 #include <QPainter>
 #include <QPalette>
+#include <QScopedValueRollback>
 #include <QTimer>
 #include <QWheelEvent>
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 // The view's viewport when OpenGL draws it: each drawing is the view's whole page
 class GlViewport : public QOpenGLWidget
@@ -42,6 +44,16 @@ namespace {
 const qint64 maxResourceSize = 64 * 1024 * 1024;
 const int wheelStep = 120;  // QWheelEvent's angle for one notch
 const int wheelPixels = 48;  // how far a code block scrolls sideways for one notch
+const int indicatorHoldMs = 700;  // the scroll indicator shown after the page stops
+const int indicatorFadeMs = 300;  // and then fading out
+const int indicatorWidth = 4;
+const int indicatorMargin = 2;  // from the page's edge
+const int indicatorMinLength = 24;
+const double indicatorAlpha = 0.45;  // of the text's colour
+const int fadeFrameMs = 16;
+// A scroll bar drawn with each step has the whole window's image copied each time (it is beside
+// the OpenGL page): drawn this often at most, the page itself moving with every step
+const int scrollBarFrameMs = 50;
 
 bool isMarkdownFile(const QString &path)
 {
@@ -79,6 +91,49 @@ DocumentView::DocumentView(QWidget *parent)
         viewport()->setAutoFillBackground(false);
         m_glViewport = true;
     }
+    m_fadeTimer.setTimerType(Qt::PreciseTimer);
+    connect(&m_fadeTimer, &QTimer::timeout, this, [this] {
+        // held while the page moves, then a drawing for each frame of the fading, and one when gone
+        const qint64 elapsed = m_lastScroll.elapsed();
+        if (elapsed < indicatorHoldMs) {
+            m_fadeTimer.start(int(indicatorHoldMs - elapsed));
+            return;
+        }
+        if (elapsed > indicatorHoldMs + indicatorFadeMs)
+            m_fadeTimer.stop();
+        else
+            m_fadeTimer.setInterval(fadeFrameMs);
+        viewport()->update();
+    });
+    if (m_glViewport) {
+        // A step of a scroll is drawn; the bar is then left as it is (its updates off, from right
+        // after it was drawn, when nothing is waiting to be drawn: a bar with its updates off is
+        // skipped, its place left blank) until the time is up, and drawn again where it is then
+        m_barTimer.setSingleShot(true);
+        m_barTimer.setInterval(scrollBarFrameMs);
+        connect(&m_barTimer, &QTimer::timeout, this, [this] {
+            // drawn again only when a step was left out: setUpdatesEnabled(true) draws it anyway
+            if (std::exchange(m_barStepsSkipped, false))
+                verticalScrollBar()->setUpdatesEnabled(true);
+            else
+                verticalScrollBar()->setAttribute(Qt::WA_UpdatesDisabled, false);
+        });
+        verticalScrollBar()->installEventFilter(this);
+        connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
+            if (verticalScrollBar()->isSliderDown())
+                return;
+            if (m_barTimer.isActive())
+                m_barStepsSkipped = true;
+            else
+                m_barTimer.start();
+        });
+        // the slider follows the mouse that drags it
+        connect(verticalScrollBar(), &QScrollBar::sliderPressed, this, [this] {
+            m_barTimer.stop();
+            m_barStepsSkipped = false;
+            verticalScrollBar()->setUpdatesEnabled(true);
+        });
+    }
     setResourceHandler(&DocumentView::loadResource);
     connect(this, &QLiteHtmlWidget::linkClicked, this, &DocumentView::followLink);
     // the name of a link's target, where the mouse is over one, as a browser shows it
@@ -101,6 +156,7 @@ void DocumentView::setMarkdown(const QByteArray &markdown, const QUrl &file)
     if (sameFile) {
         // QLiteHtmlWidget goes to the top with a new text; an edit or a reload should not move it
         const int position = verticalScrollBar()->value();
+        const QScopedValueRollback keep(m_keepIndicator, true);
         renderMarkdown();
         verticalScrollBar()->setValue(position);
     } else {
@@ -143,6 +199,7 @@ void DocumentView::rerenderInPlace()
     }
     // the same text at the top, though the blocks above it grew or shrank
     const double line = topLine();
+    const QScopedValueRollback keep(m_keepIndicator, true);
     renderMarkdown();
     verticalScrollBar()->setValue(lineY(line));
 }
@@ -495,6 +552,72 @@ void DocumentView::paintWhole()
     }
     QPaintEvent whole(all);
     QLiteHtmlWidget::paintEvent(&whole);
+    if (m_scrollIndicator) {
+        QPainter painter(viewport());
+        drawScrollIndicator(&painter);
+    }
+}
+
+bool DocumentView::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == verticalScrollBar() && event->type() == QEvent::Paint && m_barTimer.isActive()) {
+        // drawn now; nothing more until the time is up
+        watched->event(event);
+        verticalScrollBar()->setUpdatesEnabled(false);
+        return true;
+    }
+    return QLiteHtmlWidget::eventFilter(watched, event);
+}
+
+void DocumentView::setScrollIndicator(bool on)
+{
+    on = on && m_glViewport;
+    if (on == m_scrollIndicator)
+        return;
+    m_scrollIndicator = on;
+    setVerticalScrollBarPolicy(on ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAsNeeded);
+    if (!on) {
+        m_fadeTimer.stop();
+        disconnect(m_scrolled);
+        return;
+    }
+    m_scrolled = connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
+        if (m_keepIndicator)
+            return;  // the page drawn again in the same place, not scrolled
+        m_lastScroll.start();
+        if (!m_fadeTimer.isActive())
+            m_fadeTimer.start(indicatorHoldMs);
+    });
+}
+
+double DocumentView::indicatorOpacity() const
+{
+    if (!m_lastScroll.isValid())
+        return 0;
+    const qint64 elapsed = m_lastScroll.elapsed();
+    if (elapsed <= indicatorHoldMs)
+        return 1;
+    return std::max(0.0, 1.0 - double(elapsed - indicatorHoldMs) / indicatorFadeMs);
+}
+
+void DocumentView::drawScrollIndicator(QPainter *painter) const
+{
+    const QScrollBar *bar = verticalScrollBar();
+    const double opacity = indicatorOpacity();
+    if (opacity <= 0 || bar->maximum() <= bar->minimum())
+        return;
+    const QRect page = viewport()->rect();
+    const double whole = double(bar->maximum() - bar->minimum() + bar->pageStep());
+    const int length = std::max(indicatorMinLength, int(page.height() * bar->pageStep() / whole));
+    const int top = int(double(page.height() - length) * (bar->value() - bar->minimum())
+                        / (bar->maximum() - bar->minimum()));
+    QColor color = palette().color(QPalette::Text);
+    color.setAlphaF(indicatorAlpha * opacity);
+    painter->setRenderHint(QPainter::Antialiasing);
+    painter->setPen(Qt::NoPen);
+    painter->setBrush(color);
+    const QRectF thumb(page.right() + 1 - indicatorMargin - indicatorWidth, top, indicatorWidth, length);
+    painter->drawRoundedRect(thumb, indicatorWidth / 2.0, indicatorWidth / 2.0);
 }
 
 void DocumentView::wheelEvent(QWheelEvent *event)

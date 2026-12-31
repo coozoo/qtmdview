@@ -5,7 +5,9 @@
 
 #include <qlitehtmlwidget.h>
 
+#include <QElapsedTimer>
 #include <QScrollBar>
+#include <QTimer>
 #include <QUrl>
 
 
@@ -86,6 +88,11 @@ public:
 
     void copy();
 
+    // A thin bar drawn on the page while it scrolls, fading after, in place of the scroll bar (for
+    // a finger, which scrolls the page itself). Only where OpenGL draws the page: a scroll bar
+    // beside it, repainted with each step, has the whole window's image copied every time
+    void setScrollIndicator(bool on);
+
 signals:
     // drawn anew: the headings may have changed
     void rendered();
@@ -103,6 +110,7 @@ protected:
     void changeEvent(QEvent *event) override;
     void showEvent(QShowEvent *event) override;
     bool viewportEvent(QEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
     void wheelEvent(QWheelEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
@@ -116,6 +124,17 @@ private:
     // two drawings)
     void paintWhole();
     bool m_glViewport = false;  // drawn by OpenGL, not into the window's image
+    void drawScrollIndicator(QPainter *painter) const;
+    // how much of the indicator shows: 1 while scrolling, down to 0 as it fades
+    double indicatorOpacity() const;
+    bool m_scrollIndicator = false;
+    QElapsedTimer m_lastScroll;  // since the page last moved
+    QTimer m_fadeTimer;  // a drawing for each frame of the fading
+    QMetaObject::Connection m_scrolled;
+    bool m_keepIndicator = false;  // the scroll position set back after drawing, not scrolled
+    // the scroll bar drawn at most once in this long while the page scrolls by other means
+    QTimer m_barTimer;
+    bool m_barStepsSkipped = false;  // the page moved while the bar was left as it was
 
     // The Markdown made HTML and laid out again
     void renderMarkdown();
