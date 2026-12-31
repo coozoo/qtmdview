@@ -847,10 +847,18 @@ void DocumentContainerPrivate::drawSelection(QPainter *painter, const QRect &cli
 {
     painter->save();
     painter->setClipRect(clip, Qt::IntersectClip);
+    // qtmdview: the highlight toward the page's own colour. The text keeps its colour over the
+    // selection: a light highlight under a dark theme's light text (Android's) left it unreadable.
+    const QPalette palette = m_paletteCallback();
+    const QColor base = palette.color(QPalette::Base);
+    const QColor highlight = palette.color(QPalette::Highlight);
+    const double share = 0.4;  // of the highlight
+    const QColor fill = QColor::fromRgbF(base.redF() + (highlight.redF() - base.redF()) * share,
+                                         base.greenF() + (highlight.greenF() - base.greenF()) * share,
+                                         base.blueF() + (highlight.blueF() - base.blueF()) * share);
     for (const QRectF &r : m_selection.selection) {
         const QRectF clientRect = r.translated(-m_scrollPosition.x(), -m_scrollPosition.y());
-        const QPalette palette = m_paletteCallback();
-        painter->fillRect(clientRect, palette.brush(QPalette::Highlight));
+        painter->fillRect(clientRect, fill);
     }
     painter->restore();
 }

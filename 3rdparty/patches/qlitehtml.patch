@@ -224,7 +224,28 @@
  }
  
  litehtml::pixel_t DocumentContainerPrivate::pt_to_px(float pt) const
-@@ -802,8 +871,7 @@
+@@ -778,10 +847,18 @@
+ {
+     painter->save();
+     painter->setClipRect(clip, Qt::IntersectClip);
++    // qtmdview: the highlight toward the page's own colour. The text keeps its colour over the
++    // selection: a light highlight under a dark theme's light text (Android's) left it unreadable.
++    const QPalette palette = m_paletteCallback();
++    const QColor base = palette.color(QPalette::Base);
++    const QColor highlight = palette.color(QPalette::Highlight);
++    const double share = 0.4;  // of the highlight
++    const QColor fill = QColor::fromRgbF(base.redF() + (highlight.redF() - base.redF()) * share,
++                                         base.greenF() + (highlight.greenF() - base.greenF()) * share,
++                                         base.blueF() + (highlight.blueF() - base.blueF()) * share);
+     for (const QRectF &r : m_selection.selection) {
+         const QRectF clientRect = r.translated(-m_scrollPosition.x(), -m_scrollPosition.y());
+-        const QPalette palette = m_paletteCallback();
+-        painter->fillRect(clientRect, palette.brush(QPalette::Highlight));
++        painter->fillRect(clientRect, fill);
+     }
+     painter->restore();
+ }
+@@ -802,8 +879,7 @@
  
      int index = 0;
      bool inBody = false;
@@ -234,7 +255,7 @@
          m_index.elementToIndex.insert({current, index});
          if (!inBody)
              inBody = isInBody(current);
-@@ -817,7 +885,26 @@
+@@ -817,7 +893,26 @@
                  index += str.size();
              }
          }
@@ -262,7 +283,7 @@
      }
  }
  
-@@ -1081,22 +1168,99 @@
+@@ -1081,22 +1176,99 @@
      const QString urlString = actualUrl.toString(QUrl::None);
      const int lastSlash = urlString.lastIndexOf('/');
      baseurl = urlString.left(lastSlash).toStdString();
@@ -367,7 +388,7 @@
  }
  
  void DocumentContainerPrivate::get_viewport(litehtml::position &viewport) const
-@@ -1152,6 +1316,8 @@
+@@ -1152,6 +1324,8 @@
      d->m_pixmaps.clear();
      d->m_animations.clear();
      d->clearSelection();
@@ -376,7 +397,7 @@
      d->m_document = litehtml::document::createFromString(data.constData(),
                                                           d.get(),
                                                           context->d->masterCss.toUtf8().constData());
-@@ -1181,6 +1347,8 @@
+@@ -1181,6 +1355,8 @@
      if (!d->m_document)
          return;
      d->m_document->render(width);
@@ -385,7 +406,7 @@
      d->updateSelection();
  }
  
-@@ -1189,7 +1357,111 @@
+@@ -1189,7 +1365,111 @@
      d->drawSelection(painter, clip);
      const QPoint pos = -d->m_scrollPosition;
      const litehtml::position clipRect(clip.x(), clip.y(), clip.width(), clip.height());
@@ -497,7 +518,7 @@
  }
  
  int DocumentContainer::documentWidth() const
-@@ -1226,6 +1498,43 @@
+@@ -1226,6 +1506,43 @@
      return 0;
  }
  
