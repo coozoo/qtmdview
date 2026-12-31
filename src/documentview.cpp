@@ -11,12 +11,31 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMouseEvent>
+#include <QOpenGLWidget>
+#include <QPainter>
 #include <QPalette>
 #include <QTimer>
 #include <QWheelEvent>
 
 #include <algorithm>
 #include <cmath>
+
+// The view's viewport when OpenGL draws it: each drawing is the view's whole page
+class GlViewport : public QOpenGLWidget
+{
+public:
+    explicit GlViewport(DocumentView *view)
+        : QOpenGLWidget(view)
+        , m_view(view)
+    {
+    }
+
+protected:
+    void paintGL() override { m_view->paintWhole(); }
+
+private:
+    DocumentView *m_view;
+};
 
 namespace {
 
@@ -49,6 +68,17 @@ const QString &cssTemplate()
 DocumentView::DocumentView(QWidget *parent)
     : QLiteHtmlWidget(parent)
 {
+    // Drawn by the GPU: a page drawn into the window's image went to the screen whole with every
+    // step of a scroll (on Android copied and uploaded as a texture each time); OpenGL draws it
+    // where it is shown. QTMDVIEW_RASTER=1 keeps the window's image, to compare.
+    if (!qEnvironmentVariableIsSet("QTMDVIEW_RASTER")) {
+        setViewport(new GlViewport(this));
+        // the scroll area has its viewport fill its background, which on an OpenGL viewport is a
+        // clear to the palette's window colour at every QPainter::begin(): litehtml's painter
+        // wiped the page's own background, past the end of a short document (paintWhole fills it)
+        viewport()->setAutoFillBackground(false);
+        m_glViewport = true;
+    }
     setResourceHandler(&DocumentView::loadResource);
     connect(this, &QLiteHtmlWidget::linkClicked, this, &DocumentView::followLink);
     // the name of a link's target, where the mouse is over one, as a browser shows it
@@ -437,6 +467,34 @@ void DocumentView::showEvent(QShowEvent *event)
         m_restyleOnShow = false;
         rerenderInPlace();
     }
+}
+
+bool DocumentView::viewportEvent(QEvent *event)
+{
+    // an OpenGL viewport draws itself (GlViewport::paintGL), also when Qt does not ask for it
+    // with a paint event (after a resize)
+    if (m_glViewport) {
+        if (event->type() == QEvent::Paint)
+            return false;
+        // the view lays out for the new size, and the viewport makes its surface that size: the
+        // scroll area keeps a resize to itself, and the surface kept the size it was made with
+        if (event->type() == QEvent::Resize) {
+            QLiteHtmlWidget::viewportEvent(event);
+            return false;
+        }
+    }
+    return QLiteHtmlWidget::viewportEvent(event);
+}
+
+void DocumentView::paintWhole()
+{
+    const QRect all = viewport()->rect();
+    {
+        QPainter painter(viewport());
+        painter.fillRect(all, viewport()->palette().color(QPalette::Base));
+    }
+    QPaintEvent whole(all);
+    QLiteHtmlWidget::paintEvent(&whole);
 }
 
 void DocumentView::wheelEvent(QWheelEvent *event)

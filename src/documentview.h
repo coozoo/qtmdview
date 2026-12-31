@@ -102,6 +102,7 @@ signals:
 protected:
     void changeEvent(QEvent *event) override;
     void showEvent(QShowEvent *event) override;
+    bool viewportEvent(QEvent *event) override;
     void wheelEvent(QWheelEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
@@ -110,6 +111,12 @@ protected:
     void keyPressEvent(QKeyEvent *event) override;
 
 private:
+    friend class GlViewport;
+    // the whole viewport drawn, from its background up (an OpenGL viewport keeps nothing between
+    // two drawings)
+    void paintWhole();
+    bool m_glViewport = false;  // drawn by OpenGL, not into the window's image
+
     // The Markdown made HTML and laid out again
     void renderMarkdown();
     // drawn again with the same text at the top
