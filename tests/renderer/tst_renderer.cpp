@@ -262,6 +262,14 @@ private slots:
         QCOMPARE(TextFile::decode("a\rb").text, QStringLiteral("a\nb"));
     }
 
+    void documentUri()
+    {
+        // what Android's picker and Open with give: no path, written in place
+        QVERIFY(TextFile::isDocumentUri(QStringLiteral("content://com.android.externalstorage.documents/document/primary%3AREADME.md")));
+        QVERIFY(!TextFile::isDocumentUri(QStringLiteral("/home/user/content:notes.md")));
+        QVERIFY(!TextFile::isDocumentUri(QStringLiteral("README.md")));
+    }
+
     void page()
     {
         const QByteArray out = MarkdownRenderer::page("<p>x</p>", QStringLiteral("a<b"), QStringLiteral("p{}"));

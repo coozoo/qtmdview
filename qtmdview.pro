@@ -28,6 +28,7 @@ include(3rdparty/qlitehtml.pri)
 
 SOURCES += main.cpp \
     src/appearance.cpp \
+    src/contentspanel.cpp \
     src/contentsview.cpp \
     src/documentview.cpp \
     src/mainwindow.cpp \
@@ -36,10 +37,12 @@ SOURCES += main.cpp \
     src/pdfexport.cpp \
     src/preferencesdialog.cpp \
     src/sourceeditor.cpp \
-    src/textfile.cpp
+    src/textfile.cpp \
+    src/touchgestures.cpp
 
 HEADERS += \
     src/appearance.h \
+    src/contentspanel.h \
     src/contentsview.h \
     src/documentview.h \
     src/mainwindow.h \
@@ -48,7 +51,8 @@ HEADERS += \
     src/pdfexport.h \
     src/preferencesdialog.h \
     src/sourceeditor.h \
-    src/textfile.h
+    src/textfile.h \
+    src/touchgestures.h
 
 RESOURCES += resources/qtmdview.qrc
 
@@ -63,7 +67,19 @@ desktop.files += $${TARGET}.desktop
 desktop.path += /usr/share/applications/
 metainfo.files += io.github.coozoo.qtmdview.metainfo.xml
 metainfo.path = /usr/share/metainfo
-INSTALLS += binary icon desktop metainfo
+!android: INSTALLS += binary icon desktop metainfo
+
+# Android: the phone's layout (MainWindow::phoneLayout), built by build_all.yml for 64-bit ARM
+android {
+    ANDROID_ABIS = arm64-v8a
+    ANDROID_MIN_SDK_VERSION = 28
+    ANDROID_PACKAGE_SOURCE_DIR = $$PWD/android
+    ANDROID_VERSION_NAME = $$(QTMDVIEW_ANDROID_VERSION)
+    isEmpty(ANDROID_VERSION_NAME): ANDROID_VERSION_NAME = 0
+    ANDROID_VERSION_CODE = $$(QTMDVIEW_ANDROID_VERSION_CODE)
+    isEmpty(ANDROID_VERSION_CODE): ANDROID_VERSION_CODE = 1
+    DISTFILES += android/AndroidManifest.xml android/src/io/github/coozoo/qtmdview/MdViewActivity.java
+}
 
 # Tests are opt-in: pass `CONFIG+=tests` to qmake to add the `check`
 # target. Release builds (build_all.yml) never set it.

@@ -36,14 +36,18 @@ A Markdown viewer that is an editor when asked. A file opens **rendered**, to be
 * Find in the document or in the source; a status bar with the line, the column and the counts
 * The system's colors, or light or dark ones, and any Qt style (*Edit → Preferences*);
   English and Ukrainian. A plain window with the system's title bar
+* On Android, a phone's layout: the document or the source, one at a time, swiped from one to the
+  other; a bar on top (at the side when the phone is turned); the contents pulled down from the
+  bar; a finger scrolls, a long press selects. Opens Markdown files from a file manager
+  (*Open with*) and saves them back
 
 Drawn by [litehtml](https://github.com/litehtml/litehtml), a small HTML/CSS engine: no web
 browser inside, and the program is a few megabytes.
 
 ## Installation
 
-Packages for Linux (AppImage, .deb), Windows (installer or zip) and macOS are on the
-[releases page](https://github.com/coozoo/qtmdview/releases).
+Packages for Linux (AppImage, .deb), Windows (installer or zip), macOS and Android (an APK for
+64-bit phones) are on the [releases page](https://github.com/coozoo/qtmdview/releases).
 
 Fedora, from [Copr](https://copr.fedorainfracloud.org/coprs/yura/qtmdview/):
 
@@ -93,9 +97,12 @@ Tests: `qmake6 CONFIG+=tests && make check`.
 Releases are built by GitHub Actions (`.github/workflows/build_all.yml`), as for
 [qtjsondiff](https://github.com/coozoo/qtjsondiff) and
 [trackrideviz](https://github.com/coozoo/trackrideviz): a push to `main` makes a release with an
-AppImage and a .deb, a macOS .dmg and .zip, and a Windows zip and installer; other branches keep
-them as workflow artifacts. `[skip ci]`, `[build linux]`, `[build win]`, `[build mac]` in the
-commit message choose what is built. `qtmdview.spec` builds an RPM from the `main` branch.
+AppImage and a .deb, a macOS .dmg and .zip, a Windows zip and installer, and an Android APK; other
+branches keep them as workflow artifacts. `[skip ci]`, `[build linux]`, `[build win]`,
+`[build mac]`, `[build android]` in the commit message choose what is built.
+
+The phone's layout can be tried on the desktop: `./qtmdview --phone README.md` (the mouse stands
+for the finger). `qtmdview.spec` builds an RPM from the `main` branch.
 
 ## Why another one
 
@@ -172,6 +179,7 @@ only some:
 | `[build win]` | Windows: the zip and the installer |
 | `[build mac]` | the macOS .dmg (same as `[build mac dmg]`) |
 | `[build mac zip]` | the macOS .zip |
+| `[build android]` | the Android APK |
 | `[skip ci]` | nothing |
 
 ### It has to build with Qt 6.2

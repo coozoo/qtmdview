@@ -452,6 +452,18 @@ It is shown read-only, so that saving cannot put those marks into it for good. S
         <source>&lt;a href=&quot;%1&quot;&gt;Support Ukraine&lt;/a&gt; in its fight for independence against the empire.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>The headings, over the document</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Document</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>More</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>MarkdownRenderer</name>
@@ -572,6 +584,10 @@ It is shown read-only, so that saving cannot put those marks into it for good. S
     </message>
     <message>
         <source>pdf file</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A phone&apos;s layout, as on Android: the document or the source, swiped from one to the other.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
