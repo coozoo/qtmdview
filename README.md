@@ -37,9 +37,9 @@ A Markdown viewer that is an editor when asked. A file opens **rendered**, to be
 * The system's colors, or light or dark ones, and any Qt style (*Edit → Preferences*);
   English and Ukrainian. A plain window with the system's title bar
 * On Android, a phone's layout: the document or the source, one at a time, swiped from one to the
-  other; a bar on top (at the side when the phone is turned); the contents pulled down from the
-  bar; a finger scrolls, a long press selects. Opens Markdown files from a file manager
-  (*Open with*) and saves them back
+  other; turned sideways, the bar goes to the side and Split shows both; the contents pulled down
+  from the bar; a finger scrolls, a long press selects. Opens Markdown files from its Open button
+  or a file manager (*Open with*) and saves them back
 
 Drawn by [litehtml](https://github.com/litehtml/litehtml), a small HTML/CSS engine: no web
 browser inside, and the program is a few megabytes.

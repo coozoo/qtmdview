@@ -45,18 +45,25 @@ bool TextFile::isDocumentUri(const QString &path)
 bool TextFile::read(const QString &path, QByteArray *data, QString *error)
 {
     const QFileInfo info(path);
+    const auto tooLarge = [] { return QCoreApplication::translate("TextFile", "Larger than %1 MB.").arg(maxSize / (1024 * 1024)); };
     QString why;
     if (!isDocumentUri(path) && info.exists() && !info.isFile())
         why = QCoreApplication::translate("TextFile", "Not a file.");
     else if (info.size() > maxSize)
-        why = QCoreApplication::translate("TextFile", "Larger than %1 MB.").arg(maxSize / (1024 * 1024));
+        why = tooLarge();
     if (why.isEmpty()) {
         QFile file(path);
         if (file.open(QIODevice::ReadOnly)) {
-            *data = file.read(maxSize);
-            return true;
+            // a byte more than allowed: an Android document whose size its provider does not
+            // tell is not cut short without a word
+            *data = file.read(maxSize + 1);
+            if (data->size() <= maxSize)
+                return true;
+            data->clear();
+            why = tooLarge();
+        } else {
+            why = file.errorString();
         }
-        why = file.errorString();
     }
     if (error)
         *error = why;

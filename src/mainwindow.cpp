@@ -30,6 +30,7 @@
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPlainTextEdit>
 #include <QRegularExpression>
 #include <QScroller>
@@ -105,7 +106,9 @@ Enum enumSetting(const QSettings &settings, const QString &key, Enum fallback, E
 QString displayName(const QString &path)
 {
     const QString name = QFileInfo(path).fileName();
-    if (!TextFile::isDocumentUri(path))
+    // Android's own name as it is ("Notes 10:30.md"); only an address's end is a document id to
+    // be read (primary%3ADocuments%2Fnotes.md), whose last part is the name
+    if (!TextFile::isDocumentUri(path) || name != path.section(u'/', -1))
         return name;
     const QString decoded = QUrl::fromPercentEncoding(name.toUtf8());
     return decoded.mid((std::max)(decoded.lastIndexOf(u'/'), decoded.lastIndexOf(u':')) + 1);
@@ -123,7 +126,7 @@ QString canonicalPath(const QString &path)
     return TextFile::isDocumentUri(path) ? path : QFileInfo(path).canonicalFilePath();
 }
 
-enum class BarIcon { Contents, Find, More };
+enum class BarIcon { Contents, Open, Find, More };
 
 // The phone bar's pictures, drawn: an icon theme is a Linux desktop's, and Android has none
 QIcon barIcon(BarIcon kind, const QColor &color)
@@ -141,6 +144,19 @@ QIcon barIcon(BarIcon kind, const QColor &color)
         for (const int y : {7, 12, 17})
             painter.drawLine(QPointF(5, y), QPointF(19, y));
         break;
+    case BarIcon::Open: {
+        painter.setPen(QPen(color, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        QPainterPath folder;
+        folder.moveTo(3.5, 18.5);
+        folder.lineTo(3.5, 6.5);
+        folder.lineTo(9, 6.5);
+        folder.lineTo(11, 8.5);
+        folder.lineTo(20.5, 8.5);
+        folder.lineTo(20.5, 18.5);
+        folder.closeSubpath();
+        painter.drawPath(folder);
+        break;
+    }
     case BarIcon::Find:
         painter.drawEllipse(QPointF(10.5, 10.5), 5.5, 5.5);
         painter.drawLine(QPointF(14.5, 14.5), QPointF(19.5, 19.5));
@@ -195,7 +211,10 @@ MainWindow::MainWindow(QWidget *parent)
     });
     for (TouchGestures *gestures : {m_viewGestures, m_editorGestures}) {
         connect(gestures, &TouchGestures::swiped, this,
-                [this](bool towardsLeft) { showOnPhone(towardsLeft ? Mode::Source : Mode::Rendered); });
+                [this](bool towardsLeft) {
+                    if (m_mode != Mode::Split)  // both are shown already
+                        showOnPhone(towardsLeft ? Mode::Source : Mode::Rendered);
+                });
     }
 
     m_splitter = new QSplitter(Qt::Horizontal, this);
@@ -295,6 +314,11 @@ MainWindow::MainWindow(QWidget *parent)
 
 QString MainWindow::markdownFilter()
 {
+#ifdef Q_OS_ANDROID
+    // Android's picker takes the filter for file types, and many of its places call a .md file
+    // application/octet-stream: greyed out, it could not be chosen
+    return QString();
+#endif
     QStringList patterns;
     for (const QString &suffix : MarkdownRenderer::fileSuffixes()) {
         if (suffix != QStringLiteral("txt"))
@@ -309,7 +333,7 @@ void MainWindow::createActions()
     QMenu *file = menuBar()->addMenu(tr("&File"));
     QAction *newAction = menuAction(file, QIcon::fromTheme(QStringLiteral("document-new")), tr("&New"),
                                     QKeySequence::New, this, &MainWindow::newDocument);
-    QAction *openAction = menuAction(file, QIcon::fromTheme(QStringLiteral("document-open")), tr("&Open..."),
+    QAction *openAction = m_openAction = menuAction(file, QIcon::fromTheme(QStringLiteral("document-open")), tr("&Open..."),
                                      QKeySequence::Open, this, &MainWindow::open);
     // filled each time it opens: always the list as it is now, also after another window changed it
     m_recentMenu = file->addMenu(tr("Open &Recent"));
@@ -545,9 +569,11 @@ void MainWindow::saveSettings() const
         settings.setValue(QStringLiteral("window/state"), saveState());
         settings.setValue(QStringLiteral("window/splitter"), m_splitter->saveState());
     }
-    settings.setValue(QStringLiteral("view/editMode"),
-                      m_editMode == Mode::Source ? QStringLiteral("source") : QStringLiteral("split"));
-    settings.setValue(QStringLiteral("view/lastMode"), int(m_mode));
+    if (!m_phone) {  // a phone's modes are its own: Split only when wide
+        settings.setValue(QStringLiteral("view/editMode"),
+                          m_editMode == Mode::Source ? QStringLiteral("source") : QStringLiteral("split"));
+        settings.setValue(QStringLiteral("view/lastMode"), int(m_mode));
+    }
     settings.setValue(QStringLiteral("view/openRendered"), m_openRenderedAction->isChecked());
     settings.setValue(QStringLiteral("view/limitWidth"), m_limitWidthAction->isChecked());
     settings.setValue(QStringLiteral("view/lineNumbers"), m_lineNumbersAction->isChecked());
@@ -701,8 +727,11 @@ QString MainWindow::exportPath(const QString &title, const QString &suffix, cons
 
 void MainWindow::setMode(Mode mode)
 {
-    if (m_phone && mode == Mode::Split)  // no room for both side by side
+    if (m_phone && mode == Mode::Split && !phoneWide()) {
+        // no room for both side by side: the source, and Split again once the phone is turned
+        m_splitWhenWide = true;
         mode = Mode::Source;
+    }
     // From the view alone to the source beside it: the source comes to what was being read, and
     // the view stays there (it would follow the source, wherever that was, often the top). Once
     // the source is shown and laid out it can be scrolled; until then the view does not follow.
@@ -1441,8 +1470,7 @@ void MainWindow::setupPhoneLayout()
         }
     };
     keepShortcuts(menuBar()->actions());
-    m_splitAction->setVisible(false);
-    m_editMode = Mode::Source;
+    m_editMode = Mode::Source;  // Split only when the phone is wide (placePhoneBar)
     setContextMenuPolicy(Qt::NoContextMenu);  // no list of bars to hide
 
     // a line for a message while there is one, rather than the position and the counts
@@ -1472,8 +1500,12 @@ void MainWindow::setupPhoneLayout()
             [this](bool open) { open ? m_contentsPanel->open() : m_contentsPanel->close(); });
     connect(m_contentsPanel, &ContentsPanel::openChanged, this, [this](bool open) {
         m_contentsAction->setChecked(open);
-        if (open)
+        if (open) {
             updateContentsPosition();
+            // the marked heading in sight, also when it is the same as when the list was flicked away
+            if (QTreeWidgetItem *current = m_contents->currentItem())
+                m_contents->scrollToItem(current);
+        }
     });
 
     m_phoneBar = new QToolBar(tr("Document"), this);
@@ -1481,7 +1513,7 @@ void MainWindow::setupPhoneLayout()
     m_phoneBar->setMovable(false);
     m_phoneBar->setFloatable(false);
     m_phoneBar->addAction(m_contentsAction);
-    for (QAction *action : {m_renderedAction, m_sourceAction}) {
+    for (QAction *action : {m_renderedAction, m_splitAction, m_sourceAction}) {
         m_phoneBar->addAction(action);
         if (auto *button = qobject_cast<QToolButton *>(m_phoneBar->widgetForAction(action)))
             button->setToolButtonStyle(Qt::ToolButtonTextOnly);
@@ -1489,6 +1521,7 @@ void MainWindow::setupPhoneLayout()
     auto *spacer = new QWidget(m_phoneBar);
     spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     m_phoneBar->addWidget(spacer);
+    m_phoneBar->addAction(m_openAction);
     m_phoneBar->addAction(m_findAction);
     auto *more = new QMenu(this);
     more->addActions(menuBar()->actions());
@@ -1516,9 +1549,19 @@ void MainWindow::placePhoneBar()
 {
     if (!m_phoneBar)
         return;
-    const Qt::ToolBarArea area = width() > height() ? Qt::LeftToolBarArea : Qt::TopToolBarArea;
+    const bool wide = phoneWide();
+    const Qt::ToolBarArea area = wide ? Qt::LeftToolBarArea : Qt::TopToolBarArea;
     if (toolBarArea(m_phoneBar) != area)
         addToolBar(area, m_phoneBar);
+    // Split while there is room: turned upright it leaves the source, and comes back turned again
+    m_splitAction->setVisible(wide);
+    if (!wide && m_mode == Mode::Split) {
+        setMode(Mode::Split);  // the source, Split remembered
+    } else if (wide && m_splitWhenWide) {
+        m_splitWhenWide = false;
+        if (m_mode == Mode::Source)
+            setMode(Mode::Split);
+    }
 }
 
 void MainWindow::updatePhoneIcons()
@@ -1527,16 +1570,23 @@ void MainWindow::updatePhoneIcons()
         return;
     const QColor color = palette().color(QPalette::ButtonText);
     m_contentsAction->setIcon(barIcon(BarIcon::Contents, color));
+    m_openAction->setIcon(barIcon(BarIcon::Open, color));
     m_findAction->setIcon(barIcon(BarIcon::Find, color));
     m_moreAction->setIcon(barIcon(BarIcon::More, color));
 }
 
 void MainWindow::showOnPhone(Mode mode)
 {
+    m_splitWhenWide = false;  // chosen now: turning the phone does not bring Split back
     if (mode == m_mode)
         return;
     if (mode == Mode::Source) {
-        goToSource(ViewPlace::Top);
+        // the source alone, also from Split or after it (which goToSource would bring back)
+        m_editMode = Mode::Source;
+        if (m_mode == Mode::Split)
+            setMode(Mode::Source);
+        else
+            goToSource(ViewPlace::Top);
         return;
     }
     // the view at the source's top line, once drawn (it may have changed while hidden)
@@ -1569,7 +1619,7 @@ void MainWindow::keyPressEvent(QKeyEvent *event)
             m_findBar->hide();
             return;
         }
-        if (m_phone && m_mode == Mode::Source) {
+        if (m_phone && m_mode != Mode::Rendered) {
             showOnPhone(Mode::Rendered);
             return;
         }
@@ -1581,12 +1631,17 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 {
     // a pull from the phone's bar into the page (down from the top, sideways from the side)
     // brings the contents down
-    auto *widget = qobject_cast<QWidget *>(watched);
+    const QEvent::Type type = event->type();
+    if (watched == m_phoneBar && type == QEvent::ChildAdded) {  // a button made later pulls too
+        if (auto *child = qobject_cast<QWidget *>(static_cast<QChildEvent *>(event)->child()))
+            child->installEventFilter(this);
+    }
+    auto *widget = type == QEvent::MouseButtonPress || type == QEvent::MouseMove ? qobject_cast<QWidget *>(watched) : nullptr;
     if (m_phoneBar && widget && (widget == m_phoneBar || m_phoneBar->isAncestorOf(widget))) {
-        if (event->type() == QEvent::MouseButtonPress) {
+        if (type == QEvent::MouseButtonPress) {
             m_barPressPos = static_cast<QMouseEvent *>(event)->globalPosition().toPoint();
             m_barPulled = false;
-        } else if (event->type() == QEvent::MouseMove && !m_barPulled
+        } else if (type == QEvent::MouseMove && !m_barPulled
                    && (static_cast<QMouseEvent *>(event)->buttons() & Qt::LeftButton)) {
             const QPoint moved = static_cast<QMouseEvent *>(event)->globalPosition().toPoint() - m_barPressPos;
             const bool side = m_phoneBar->orientation() == Qt::Vertical;

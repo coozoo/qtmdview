@@ -80,6 +80,8 @@ private:
     void updatePhoneIcons();
     // the document or the source, each coming to where the other was
     void showOnPhone(Mode mode);
+    // wider than high: room for the source and the document side by side
+    bool phoneWide() const { return width() > height(); }
     bool contentsShown() const;
     void loadSettings();
     void saveSettings() const;
@@ -162,6 +164,7 @@ private:
     QMenu *m_viewMenu = nullptr;
     QToolBar *m_mainBar = nullptr;
     QAction *m_findAction = nullptr;
+    QAction *m_openAction = nullptr;
     QAction *m_renderedAction = nullptr;
     QAction *m_splitAction = nullptr;
     QAction *m_sourceAction = nullptr;
@@ -196,5 +199,6 @@ private:
     double m_editorPan = 0;  // a finger's movement in the source not yet a whole line
     QPoint m_barPressPos;    // where the phone's bar was pressed: a pull from it brings the contents
     bool m_barPulled = false;
+    bool m_splitWhenWide = false;  // Split, left for the source when the phone was turned upright
     QFileSystemWatcher m_watcher;
 };
