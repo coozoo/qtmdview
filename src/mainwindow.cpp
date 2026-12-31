@@ -219,23 +219,30 @@ MainWindow::MainWindow(QWidget *parent)
         const int before = bar->value();
         m_editorPan += double(dy) / lineHeight;
         const int lines = int(std::floor(m_editorPan));
-        bar->setValue(before + lines);
+        // the fraction first: the page follows the scroll bar's change with it (both counted, it
+        // went a line too far, and came back the next frame)
         m_editorPan -= lines;
-        // at an end, no further
-        if (bar->value() != before + lines || (bar->value() == bar->maximum() && m_editorPan > 0))
-            m_editorPan = 0;
+        const bool atEnd = before + lines < bar->minimum() || before + lines >= bar->maximum();
+        if (atEnd)
+            m_editorPan = 0;  // no further
         m_editor->setPixelShift(int(std::lround(m_editorPan * lineHeight)));
-        if (lines == 0)
+        if (lines != 0)
+            bar->setValue(before + lines);
+        if (bar->value() == before)
             syncViewToEditor();  // (else the scroll bar's change did)
         return bar->value() != before || m_editorPan != 0;
     });
     // stopped: on a whole line, so that a tap goes where it is seen
     connect(m_editorGestures, &TouchGestures::settled, this, [this] {
-        if (m_editorPan >= 0.5)
-            m_editor->verticalScrollBar()->setValue(m_editor->verticalScrollBar()->value() + 1);
+        const bool next = m_editorPan >= 0.5;
         m_editorPan = 0;
         m_editor->setPixelShift(0);
-        syncViewToEditor();
+        QScrollBar *bar = m_editor->verticalScrollBar();
+        const int before = bar->value();
+        if (next)
+            bar->setValue(before + 1);
+        if (bar->value() == before)
+            syncViewToEditor();
     });
     // two fingers: the page follows them as they move; the source, with its lines laid out
     // again, once they are lifted
