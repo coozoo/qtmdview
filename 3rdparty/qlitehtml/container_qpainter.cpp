@@ -23,10 +23,12 @@
 #include <QRegularExpression>
 #include <QScreen>
 #include <QTextLayout>
+#include <QTextOption>
 #include <QUrl>
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <queue>
 
 QT_BEGIN_NAMESPACE
@@ -615,17 +617,22 @@ void DocumentContainerPrivate::draw_text(litehtml::uint_ptr hdc,
     painter->setPen(toQColor(color));
     // at most this many runs kept, however long the document: then laid out anew as they come
     static const qsizetype maxTexts = 50000;
-    const QPair<litehtml::uint_ptr, QByteArray> key(hFont, QByteArray(text));
-    auto it = m_texts.find(key);
+    const QFont font = toQFont(hFont);
+    painter->setFont(font);
+    // looked up by the bytes where they are; copied only into a key that is kept
+    auto it = m_texts.find({hFont, QByteArray::fromRawData(text, qsizetype(strlen(text)))});
     if (it == m_texts.end()) {
         if (m_texts.size() >= maxTexts)
             m_texts.clear();
         QStaticText staticText(QString::fromUtf8(text));
         staticText.setTextFormat(Qt::PlainText);
-        staticText.prepare(painter->transform(), toQFont(hFont));
-        it = m_texts.insert(key, staticText);
+        // in the painter's direction, as drawText() laid it out; laid out when first drawn (for
+        // the painter's whole transformation, the screen's scale in it, which prepare() is not)
+        QTextOption option = staticText.textOption();
+        option.setTextDirection(painter->layoutDirection());
+        staticText.setTextOption(option);
+        it = m_texts.insert({hFont, QByteArray(text)}, staticText);
     }
-    painter->setFont(toQFont(hFont));
     painter->drawStaticText(toQRectF(pos).topLeft(), it.value());
 }
 

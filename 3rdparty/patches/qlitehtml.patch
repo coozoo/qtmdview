@@ -48,17 +48,25 @@
  #include <QString>
  #include <QVector>
  
-@@ -188,6 +190,24 @@
+@@ -172,6 +174,11 @@
+     void clearSelection();
+ 
+     QPaintDevice *m_paintDevice = nullptr;
++    // qtmdview: each run of text laid out once, by its font and its bytes: QPainter::drawText()
++    // laid it out again (itemized and shaped it) every time it was drawn, which was most of what
++    // a scroll cost on a phone. Before the document, so that it outlives it: the document's fonts,
++    // deleted as it goes, clear it (delete_font)
++    QHash<QPair<litehtml::uint_ptr, QByteArray>, QStaticText> m_texts;
+     litehtml::document::ptr m_document;
+     litehtml::media_type mediaType = litehtml::media_type_screen;
+     Index m_index;
+@@ -188,6 +195,20 @@
      QObject m_animationContext;
      Selection m_selection;
      DocumentContainer::DataCallback m_dataCallback;
 +    // qtmdview: the style sheets the document has imported, each once: one that imports itself,
 +    // or two that import each other, would otherwise be read and parsed until the stack ends
 +    QSet<QUrl> m_importedCss;
-+    // qtmdview: each run of text laid out once, by its font and its bytes: QPainter::drawText()
-+    // laid it out again (itemized and shaped it) every time it was drawn, which was most of what
-+    // a scroll cost on a phone
-+    QHash<QPair<litehtml::uint_ptr, QByteArray>, QStaticText> m_texts;
 +
 +    // qtmdview: boxes that scroll (overflow: auto, as code blocks have it). litehtml keeps their
 +    // scroll position; drawing them needs their contents clipped (set_clip), and a scrollbar to
@@ -84,7 +92,20 @@
  #if QT_CONFIG(clipboard)
  #include <QClipboard>
  #endif
-@@ -215,8 +217,10 @@
+@@ -21,10 +23,12 @@
+ #include <QRegularExpression>
+ #include <QScreen>
+ #include <QTextLayout>
++#include <QTextOption>
+ #include <QUrl>
+ 
+ #include <algorithm>
+ #include <cmath>
++#include <cstring>
+ #include <queue>
+ 
+ QT_BEGIN_NAMESPACE
+@@ -215,8 +219,10 @@
      // Do not continue down elements that do not cover the position. Exceptions:
      // - elements with 0 size (includes anchors and other weird elements)
      // - html and body, which for some reason have size == viewport size
@@ -96,7 +117,7 @@
          return false /*continue iterating*/;
      }
      // qDebug() << qPrintable(QString(level * 2, ' ')) << element->dump_get_name() << placement << pos;
-@@ -252,6 +256,39 @@
+@@ -252,6 +258,39 @@
      return {};
  }
  
@@ -136,7 +157,7 @@
  static Selection::Element selection_element_at_point(const litehtml::element::ptr &element,
                                                       const QPoint &pos,
                                                       const QPoint &viewportPos,
-@@ -261,7 +298,12 @@
+@@ -261,7 +300,12 @@
      deepest_child_at_point(element,
                             pos,
                             viewportPos,
@@ -150,7 +171,7 @@
                                 const QRectF placement = toQRectF(element->get_placement());
                                 std::string text;
                                 element->get_text(text);
-@@ -439,7 +481,13 @@
+@@ -439,7 +483,13 @@
                  text += textStr.left(element.index);
                  rect.setRight(rect.left() + element.x);
              }
@@ -165,7 +186,7 @@
          }
      };
  
-@@ -548,6 +596,7 @@
+@@ -548,6 +598,7 @@
  {
      auto font = reinterpret_cast<Font *>(hFont);
      delete font;
@@ -173,7 +194,7 @@
  }
  
  litehtml::pixel_t DocumentContainerPrivate::text_width(const char *text, litehtml::uint_ptr hFont)
-@@ -563,9 +612,21 @@
+@@ -563,9 +614,26 @@
                                           const litehtml::position &pos)
  {
      auto painter = toQPainter(hdc);
@@ -182,22 +203,27 @@
 -    painter->drawText(toQRectF(pos), 0, QString::fromUtf8(text));
 +    // at most this many runs kept, however long the document: then laid out anew as they come
 +    static const qsizetype maxTexts = 50000;
-+    const QPair<litehtml::uint_ptr, QByteArray> key(hFont, QByteArray(text));
-+    auto it = m_texts.find(key);
++    const QFont font = toQFont(hFont);
++    painter->setFont(font);
++    // looked up by the bytes where they are; copied only into a key that is kept
++    auto it = m_texts.find({hFont, QByteArray::fromRawData(text, qsizetype(strlen(text)))});
 +    if (it == m_texts.end()) {
 +        if (m_texts.size() >= maxTexts)
 +            m_texts.clear();
 +        QStaticText staticText(QString::fromUtf8(text));
 +        staticText.setTextFormat(Qt::PlainText);
-+        staticText.prepare(painter->transform(), toQFont(hFont));
-+        it = m_texts.insert(key, staticText);
++        // in the painter's direction, as drawText() laid it out; laid out when first drawn (for
++        // the painter's whole transformation, the screen's scale in it, which prepare() is not)
++        QTextOption option = staticText.textOption();
++        option.setTextDirection(painter->layoutDirection());
++        staticText.setTextOption(option);
++        it = m_texts.insert({hFont, QByteArray(text)}, staticText);
 +    }
-+    painter->setFont(toQFont(hFont));
 +    painter->drawStaticText(toQRectF(pos).topLeft(), it.value());
  }
  
  litehtml::pixel_t DocumentContainerPrivate::pt_to_px(float pt) const
-@@ -802,8 +863,7 @@
+@@ -802,8 +870,7 @@
  
      int index = 0;
      bool inBody = false;
@@ -207,7 +233,7 @@
          m_index.elementToIndex.insert({current, index});
          if (!inBody)
              inBody = isInBody(current);
-@@ -817,7 +877,26 @@
+@@ -817,7 +884,26 @@
                  index += str.size();
              }
          }
@@ -235,7 +261,7 @@
      }
  }
  
-@@ -1081,22 +1160,99 @@
+@@ -1081,22 +1167,99 @@
      const QString urlString = actualUrl.toString(QUrl::None);
      const int lastSlash = urlString.lastIndexOf('/');
      baseurl = urlString.left(lastSlash).toStdString();
@@ -340,7 +366,7 @@
  }
  
  void DocumentContainerPrivate::get_viewport(litehtml::position &viewport) const
-@@ -1152,6 +1308,8 @@
+@@ -1152,6 +1315,8 @@
      d->m_pixmaps.clear();
      d->m_animations.clear();
      d->clearSelection();
@@ -349,7 +375,7 @@
      d->m_document = litehtml::document::createFromString(data.constData(),
                                                           d.get(),
                                                           context->d->masterCss.toUtf8().constData());
-@@ -1181,6 +1339,8 @@
+@@ -1181,6 +1346,8 @@
      if (!d->m_document)
          return;
      d->m_document->render(width);
@@ -358,7 +384,7 @@
      d->updateSelection();
  }
  
-@@ -1189,7 +1349,111 @@
+@@ -1189,7 +1356,111 @@
      d->drawSelection(painter, clip);
      const QPoint pos = -d->m_scrollPosition;
      const litehtml::position clipRect(clip.x(), clip.y(), clip.width(), clip.height());
@@ -470,7 +496,7 @@
  }
  
  int DocumentContainer::documentWidth() const
-@@ -1226,6 +1490,43 @@
+@@ -1226,6 +1497,43 @@
      return 0;
  }
  
