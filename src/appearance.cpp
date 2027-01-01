@@ -1,6 +1,7 @@
 #include "appearance.h"
 
 #include <QApplication>
+#include <QWidget>
 #include <QLibraryInfo>
 #include <QLocale>
 #include <QPalette>
@@ -207,6 +208,20 @@ QColor Appearance::readableHighlight(const QPalette &palette)
             break;
     }
     return fill;
+}
+
+void Appearance::useReadableSelection(QWidget *widget)
+{
+    // from the program's palette: the widget's highlight is the mixed one already
+    const QPalette colors = QApplication::palette(widget);
+    const QColor fill = readableHighlight(colors);
+    const QColor text = colors.color(QPalette::Text);
+    QPalette own = widget->palette();
+    if (own.color(QPalette::Highlight) == fill && own.color(QPalette::HighlightedText) == text)
+        return;  // (and no palette change of its own again)
+    own.setColor(QPalette::Highlight, fill);
+    own.setColor(QPalette::HighlightedText, text);
+    widget->setPalette(own);
 }
 
 void Appearance::apply()

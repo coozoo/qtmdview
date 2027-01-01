@@ -1,5 +1,6 @@
 #include "documentview.h"
 
+#include "appearance.h"
 #include "glsurface.h"
 #include "scrollindicator.h"
 
@@ -121,6 +122,8 @@ DocumentView::DocumentView(QWidget *parent)
             verticalScrollBar()->setUpdatesEnabled(true);
         });
     }
+    // the selection under text that keeps its colour: a highlight it reads well over
+    Appearance::useReadableSelection(this);
     setResourceHandler(&DocumentView::loadResource);
     connect(this, &QLiteHtmlWidget::linkClicked, this, &DocumentView::followLink);
     // the name of a link's target, where the mouse is over one, as a browser shows it
@@ -489,6 +492,8 @@ QByteArray DocumentView::loadResource(const QUrl &url)
 void DocumentView::changeEvent(QEvent *event)
 {
     QLiteHtmlWidget::changeEvent(event);
+    if (event->type() == QEvent::PaletteChange)
+        Appearance::useReadableSelection(this);
     // A theme switched from light to dark (or the font changed): the colours follow. Changing
     // the style sends several of these at once; the view is drawn once after them, and a hidden
     // one when it is shown.

@@ -95,8 +95,6 @@ PreferencesDialog::PreferencesDialog(QWidget *parent)
     settingsLayout->addWidget(look);
     settingsLayout->addWidget(pdf);
     settingsLayout->addStretch();
-    look->setParent(settings);
-    pdf->setParent(settings);
     m_scroll = new QScrollArea(this);
     m_scroll->setWidget(settings);
     m_scroll->setWidgetResizable(true);

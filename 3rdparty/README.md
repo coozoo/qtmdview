@@ -50,9 +50,6 @@ Each is small and worth offering upstream:
   * Every change to the page goes through the virtual `updateViewport()`, and `drawPage()` draws
     a strip of it into any painter: the view keeps the page drawn in tiles, and draws again only
     those a change touches. A find that scrolls to its match also has the selection drawn again.
-  * The selection is filled with the highlight colour mixed into the page's background, as much of
-    it as leaves the text 7:1 contrast (WCAG's stricter level): the text keeps its own colour over
-    it, and a light highlight under a dark theme's light text (Android's) left it hard to read.
   * Text is laid out once per run of text and font (`QStaticText`, kept by `DocumentContainer`
     until the document or its fonts go): `QPainter::drawText()` itemized and shaped every run
     again each time it was drawn.

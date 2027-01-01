@@ -4,6 +4,7 @@
 #include <QString>
 
 class QPalette;
+class QWidget;
 
 // The look chosen in Preferences: the widget style, light or dark colours, the language, how the
 // document is drawn.
@@ -34,6 +35,9 @@ void setOpenGL(bool on);
 // highlight mixed into the background, as much of it as leaves the text 7:1 (WCAG's stricter
 // level). A light highlight under a dark theme's light text (Android's) could not be read.
 QColor readableHighlight(const QPalette &palette);
+// A view whose selected text keeps its own colour (the source, the document) given that
+// highlight, from the program's palette: again when the palette changes (its PaletteChange)
+void useReadableSelection(QWidget *widget);
 
 // The style and colours, to the running program; again after they change
 void apply();
