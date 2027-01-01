@@ -10,7 +10,7 @@ TARGET = qtmdview
 TEMPLATE = app
 TRANSLATIONS = ./translations/$${TARGET}_en_US.ts ./translations/$${TARGET}_uk_UA.ts
 
-CONFIG += c++17
+CONFIG += c++20
 
 # Qt's own headers trip this warning of GCC 16; nothing of ours to fix
 *-g++*: QMAKE_CXXFLAGS_WARN_ON += -Wno-sfinae-incomplete

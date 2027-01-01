@@ -95,7 +95,7 @@ can be checked.
 
 ## Building
 
-Qt 6.2 or later (Widgets, and Linguist's `lrelease` for the translations) and a C++17 compiler.
+Qt 6.2 or later (Widgets, and Linguist's `lrelease` for the translations).
 Nothing else: the parser and the HTML engine are in `3rdparty/` and built in.
 
 ```sh
@@ -199,8 +199,7 @@ only some:
 ### It has to build with Qt 6.2
 
 The Linux packages are built on Ubuntu 22.04 with its own Qt 6.2, so that they run on every
-system still in use and on all newer ones. Use nothing newer than Qt 6.2's API. The code is
-C++17.
+system still in use and on all newer ones. Use nothing newer than Qt 6.2's API.
 
 ### `3rdparty/` changes go through its patches
 
