@@ -1698,8 +1698,22 @@ void MainWindow::showNewRelease()
             updateTo(release);
         });
     }
+    bool downloads = false;
+#ifdef Q_OS_ANDROID
+    // the APK handed to the browser, which downloads it, and Android installs it over this one
+    // from there (every release is signed with the same key), as trackrideviz does
+    if (const ReleaseCheck::Asset *apk = release.assetEndingWith(QStringLiteral(".apk"))) {
+        downloads = true;
+        QPushButton *download = buttons->addButton(tr("Download the Update"), QDialogButtonBox::AcceptRole);
+        download->setDefault(true);
+        connect(download, &QPushButton::clicked, &dialog, [&dialog, url = apk->url] {
+            QDesktopServices::openUrl(url);
+            dialog.accept();
+        });
+    }
+#endif
     QPushButton *page = buttons->addButton(tr("Open the Release Page"), QDialogButtonBox::AcceptRole);
-    page->setDefault(!updates);
+    page->setDefault(!updates && !downloads);
     QPushButton *skip = buttons->addButton(tr("Skip This Version"), QDialogButtonBox::DestructiveRole);
     buttons->addButton(tr("Later"), QDialogButtonBox::RejectRole);
     connect(page, &QPushButton::clicked, &dialog, [&dialog, release] {

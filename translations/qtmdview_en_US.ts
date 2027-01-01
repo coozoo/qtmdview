@@ -132,6 +132,10 @@ Open it with the program the system has for it?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Recent</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Markdown (%1);;Text (*.txt);;All files (*)</source>
         <translation type="unfinished"></translation>
     </message>
@@ -506,6 +510,10 @@ It is shown read-only, so that saving cannot put those marks into it for good. S
     </message>
     <message>
         <source>Update Now</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Download the Update</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
