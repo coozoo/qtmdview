@@ -28,6 +28,7 @@ Group:          Productivity/Text/Utilities
 BuildRequires:  pkgconfig(Qt6Widgets)
 BuildRequires:  qt6-tools-linguist
 BuildRequires:  qt6-base-devel
+BuildRequires:  qt6-svg-devel
 BuildRequires:  update-desktop-files
 Requires(post): update-desktop-files
 Requires(postun): update-desktop-files
@@ -35,9 +36,11 @@ Requires(postun): update-desktop-files
 %if 0%{?mageia} || 0%{?mdkversion}
 BuildRequires: qtbase6-common-devel >= 6.2
 BuildRequires: lib64qt6base6-devel >= 6.2
+BuildRequires: lib64qt6svg-devel >= 6.2
 BuildRequires: qttools6 >= 6.2
 %else
 BuildRequires: qt6-qtbase-devel >= 6.2
+BuildRequires: qt6-qtsvg-devel >= 6.2
 BuildRequires: qt6-linguist >= 6.2
 BuildRequires: gcc-c++
 BuildRequires: desktop-file-utils

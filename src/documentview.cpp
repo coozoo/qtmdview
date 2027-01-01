@@ -2,6 +2,7 @@
 
 #include "appearance.h"
 #include "glsurface.h"
+#include "icons.h"
 #include "scrollindicator.h"
 
 #include <QApplication>
@@ -407,7 +408,7 @@ void DocumentView::showContextMenu(const QPoint &pos, const QUrl &url)
                        [url] { QApplication::clipboard()->setText(url.toDisplayString()); });
         menu.addSeparator();
     }
-    QAction *copyAction = menu.addAction(QIcon::fromTheme(QStringLiteral("edit-copy")), tr("&Copy"), this,
+    QAction *copyAction = menu.addAction(Icons::named(QStringLiteral("edit-copy")), tr("&Copy"), this,
                                          &DocumentView::copy);
     copyAction->setShortcut(QKeySequence::Copy);
     copyAction->setEnabled(!selectedText().isEmpty());

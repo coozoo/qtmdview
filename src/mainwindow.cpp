@@ -3,6 +3,7 @@
 #include "contentspanel.h"
 #include "contentsview.h"
 #include "documentview.h"
+#include "icons.h"
 #include "markdownhighlighter.h"
 #include "pdfexport.h"
 #include "phonedialog.h"
@@ -469,19 +470,19 @@ void MainWindow::createActions()
 {
     // ---------------------------------------------------------------- File
     QMenu *file = menuBar()->addMenu(tr("&File"));
-    QAction *newAction = menuAction(file, QIcon::fromTheme(QStringLiteral("document-new")), tr("&New"),
+    QAction *newAction = menuAction(file, Icons::named(QStringLiteral("document-new")), tr("&New"),
                                     QKeySequence::New, this, &MainWindow::newDocument);
-    QAction *openAction = m_openAction = menuAction(file, QIcon::fromTheme(QStringLiteral("document-open")), tr("&Open..."),
+    QAction *openAction = m_openAction = menuAction(file, Icons::named(QStringLiteral("document-open")), tr("&Open..."),
                                      QKeySequence::Open, this, &MainWindow::open);
     // filled each time it opens: always the list as it is now, also after another window changed it
     m_recentMenu = file->addMenu(tr("Open &Recent"));
     connect(m_recentMenu, &QMenu::aboutToShow, this, &MainWindow::fillRecentMenu);
-    menuAction(file, QIcon::fromTheme(QStringLiteral("view-refresh")), tr("Re&load"), QKeySequence::Refresh,
+    menuAction(file, Icons::named(QStringLiteral("view-refresh")), tr("Re&load"), QKeySequence::Refresh,
                this, &MainWindow::reload);
     file->addSeparator();
-    QAction *saveAction = menuAction(file, QIcon::fromTheme(QStringLiteral("document-save")), tr("&Save"),
+    QAction *saveAction = menuAction(file, Icons::named(QStringLiteral("document-save")), tr("&Save"),
                                      QKeySequence::Save, this, &MainWindow::save);
-    menuAction(file, QIcon::fromTheme(QStringLiteral("document-save-as")), tr("Save &As..."),
+    menuAction(file, Icons::named(QStringLiteral("document-save-as")), tr("Save &As..."),
                QKeySequence::SaveAs, this, &MainWindow::saveAs);
     // saved with Linux's line ends, whatever the file had, unless Windows' are chosen here
     QMenu *lineEnds = file->addMenu(tr("Line &Endings"));
@@ -495,33 +496,33 @@ void MainWindow::createActions()
     m_lfAction->setChecked(true);
     file->addSeparator();
     file->addAction(tr("Export &HTML..."), this, &MainWindow::exportHtml);
-    file->addAction(QIcon::fromTheme(QStringLiteral("document-export")), tr("Export &PDF..."), this,
+    file->addAction(Icons::named(QStringLiteral("document-export")), tr("Export &PDF..."), this,
                     &MainWindow::exportPdf);
     file->addSeparator();
     // Close puts the document away and leaves the window; Quit ends the program (every window
     // of it, when files were opened in several from the command line)
-    menuAction(file, QIcon::fromTheme(QStringLiteral("document-close")), tr("&Close"), QKeySequence::Close,
+    menuAction(file, Icons::named(QStringLiteral("document-close")), tr("&Close"), QKeySequence::Close,
                this, &MainWindow::closeDocument);
-    menuAction(file, QIcon::fromTheme(QStringLiteral("application-exit")), tr("&Quit"), QKeySequence::Quit,
+    menuAction(file, Icons::named(QStringLiteral("application-exit")), tr("&Quit"), QKeySequence::Quit,
                qApp, &QApplication::closeAllWindows);
 
     // ---------------------------------------------------------------- Edit
     QMenu *edit = menuBar()->addMenu(tr("&Edit"));
-    menuAction(edit, QIcon::fromTheme(QStringLiteral("edit-undo")), tr("&Undo"), QKeySequence::Undo,
+    menuAction(edit, Icons::named(QStringLiteral("edit-undo")), tr("&Undo"), QKeySequence::Undo,
                m_editor, &QPlainTextEdit::undo);
-    menuAction(edit, QIcon::fromTheme(QStringLiteral("edit-redo")), tr("&Redo"), QKeySequence::Redo,
+    menuAction(edit, Icons::named(QStringLiteral("edit-redo")), tr("&Redo"), QKeySequence::Redo,
                m_editor, &QPlainTextEdit::redo);
     edit->addSeparator();
     // the source's own Ctrl+C goes first when it has the focus
-    menuAction(edit, QIcon::fromTheme(QStringLiteral("edit-copy")), tr("&Copy"), QKeySequence::Copy, this,
+    menuAction(edit, Icons::named(QStringLiteral("edit-copy")), tr("&Copy"), QKeySequence::Copy, this,
                &MainWindow::copy);
     edit->addSeparator();
-    m_findAction = menuAction(edit, QIcon::fromTheme(QStringLiteral("edit-find")), tr("&Find..."),
+    m_findAction = menuAction(edit, Icons::named(QStringLiteral("edit-find")), tr("&Find..."),
                               QKeySequence::Find, this, &MainWindow::showFindBar);
     menuAction(edit, tr("Find &Next"), QKeySequence::FindNext, this, [this] { find(Direction::Forward); });
     menuAction(edit, tr("Find Pre&vious"), QKeySequence::FindPrevious, this, [this] { find(Direction::Backward); });
     edit->addSeparator();
-    menuAction(edit, QIcon::fromTheme(QStringLiteral("preferences-system")), tr("&Preferences..."),
+    menuAction(edit, Icons::named(QStringLiteral("preferences-system")), tr("&Preferences..."),
                QKeySequence(Qt::CTRL | Qt::Key_Comma), this, &MainWindow::preferences)
         ->setMenuRole(QAction::PreferencesRole);
 
@@ -547,7 +548,7 @@ void MainWindow::createActions()
     m_contentsAction = m_contentsDock->toggleViewAction();
     m_contentsAction->setText(tr("&Contents"));
     m_contentsAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_T));
-    m_contentsAction->setIcon(QIcon::fromTheme(QStringLiteral("view-list-tree")));
+    m_contentsAction->setIcon(Icons::named(QStringLiteral("view-list-tree")));
     m_contentsAction->setToolTip(tr("The headings beside the document (Ctrl+T)"));
     view->addAction(m_contentsAction);
     view->addSeparator();
@@ -568,11 +569,11 @@ void MainWindow::createActions()
         case ZoomTarget::Document: m_view->zoomBy(steps); break;
         }
     };
-    menuAction(view, QIcon::fromTheme(QStringLiteral("zoom-in")), tr("Zoom &In"), QKeySequence::ZoomIn, this,
+    menuAction(view, Icons::named(QStringLiteral("zoom-in")), tr("Zoom &In"), QKeySequence::ZoomIn, this,
                [zoom] { zoom(1); });
-    menuAction(view, QIcon::fromTheme(QStringLiteral("zoom-out")), tr("Zoom &Out"), QKeySequence::ZoomOut, this,
+    menuAction(view, Icons::named(QStringLiteral("zoom-out")), tr("Zoom &Out"), QKeySequence::ZoomOut, this,
                [zoom] { zoom(-1); });
-    menuAction(view, QIcon::fromTheme(QStringLiteral("zoom-original")), tr("&Actual Size"),
+    menuAction(view, Icons::named(QStringLiteral("zoom-original")), tr("&Actual Size"),
                QKeySequence(Qt::CTRL | Qt::Key_0), this, [this, zoomTarget] {
                    switch (zoomTarget()) {
                    case ZoomTarget::Source: m_editor->resetZoom(); break;
@@ -617,10 +618,10 @@ void MainWindow::createActions()
 
     // ---------------------------------------------------------------- Help
     QMenu *help = menuBar()->addMenu(tr("&Help"));
-    help->addAction(QIcon::fromTheme(QStringLiteral("help-about")), tr("&About"), this, &MainWindow::about);
-    help->addAction(QIcon::fromTheme(QStringLiteral("view-refresh")), tr("Check for &Updates..."), this,
+    help->addAction(Icons::named(QStringLiteral("help-about")), tr("&About"), this, &MainWindow::about);
+    help->addAction(Icons::named(QStringLiteral("view-refresh")), tr("Check for &Updates..."), this,
                     [this] { checkForUpdates(true); });
-    m_updateAction = help->addAction(QIcon::fromTheme(QStringLiteral("go-next")), QString(), this,
+    m_updateAction = help->addAction(Icons::named(QStringLiteral("go-next")), QString(), this,
                                      &MainWindow::showNewRelease);
     m_updateAction->setVisible(false);
     // only a release build looks by itself, so only there can it be turned off
@@ -635,7 +636,7 @@ void MainWindow::createActions()
         connect(help->addAction(icon, text), &QAction::triggered, help,
                 [url]() { QDesktopServices::openUrl(QUrl(QString::fromLatin1(url))); });
     };
-    addLink(QIcon::fromTheme(QStringLiteral("dialog-warning")), tr("Report a &Problem"), issuesUrl);
+    addLink(Icons::named(QStringLiteral("dialog-warning")), tr("Report a &Problem"), issuesUrl);
     addLink(QIcon(QStringLiteral(":/images/flag-ukraine.png")), tr("Support &Ukraine"), supportUkraineUrl);
     help->addSeparator();
     help->addAction(tr("About &Qt"), qApp, &QApplication::aboutQt);
@@ -673,7 +674,7 @@ void MainWindow::createFindBar()
 
     auto button = [this](const QString &icon, const QString &text) {
         auto *b = new QToolButton(m_findBar);
-        b->setIcon(QIcon::fromTheme(icon));
+        b->setIcon(Icons::named(icon));
         b->setText(text);
         b->setToolTip(text);
         b->setAutoRaise(true);

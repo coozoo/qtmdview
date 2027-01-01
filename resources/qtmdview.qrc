@@ -3,5 +3,28 @@
         <file>css/markdown.css</file>
         <file alias="images/qtmdview.png">../images/qtmdview.png</file>
         <file alias="images/flag-ukraine.png">../images/flag-ukraine.png</file>
+        <file alias="images/icons/application-exit.svg">../images/icons/application-exit.svg</file>
+        <file alias="images/icons/dialog-warning.svg">../images/icons/dialog-warning.svg</file>
+        <file alias="images/icons/document-close.svg">../images/icons/document-close.svg</file>
+        <file alias="images/icons/document-export.svg">../images/icons/document-export.svg</file>
+        <file alias="images/icons/document-new.svg">../images/icons/document-new.svg</file>
+        <file alias="images/icons/document-open.svg">../images/icons/document-open.svg</file>
+        <file alias="images/icons/document-save-as.svg">../images/icons/document-save-as.svg</file>
+        <file alias="images/icons/document-save.svg">../images/icons/document-save.svg</file>
+        <file alias="images/icons/edit-copy.svg">../images/icons/edit-copy.svg</file>
+        <file alias="images/icons/edit-find.svg">../images/icons/edit-find.svg</file>
+        <file alias="images/icons/edit-redo.svg">../images/icons/edit-redo.svg</file>
+        <file alias="images/icons/edit-undo.svg">../images/icons/edit-undo.svg</file>
+        <file alias="images/icons/go-down.svg">../images/icons/go-down.svg</file>
+        <file alias="images/icons/go-next.svg">../images/icons/go-next.svg</file>
+        <file alias="images/icons/go-up.svg">../images/icons/go-up.svg</file>
+        <file alias="images/icons/help-about.svg">../images/icons/help-about.svg</file>
+        <file alias="images/icons/preferences-system.svg">../images/icons/preferences-system.svg</file>
+        <file alias="images/icons/view-list-tree.svg">../images/icons/view-list-tree.svg</file>
+        <file alias="images/icons/view-refresh.svg">../images/icons/view-refresh.svg</file>
+        <file alias="images/icons/window-close.svg">../images/icons/window-close.svg</file>
+        <file alias="images/icons/zoom-in.svg">../images/icons/zoom-in.svg</file>
+        <file alias="images/icons/zoom-original.svg">../images/icons/zoom-original.svg</file>
+        <file alias="images/icons/zoom-out.svg">../images/icons/zoom-out.svg</file>
     </qresource>
 </RCC>

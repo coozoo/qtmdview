@@ -239,3 +239,7 @@ part of your work, edit the description too.
 
 GPL 3 (see `LICENSE`). Built in from `3rdparty/` (see `3rdparty/README.md`):
 md4c (MIT), litehtml (BSD-3-Clause), gumbo (Apache 2.0), qlitehtml (GPL 3 with the Qt exception).
+
+The icons that stand in where the desktop has none (Windows, macOS, Android) are from the Tango
+Desktop Project, in the public domain ([text](images/icons/COPYING.Tango)); the zoom ones and
+*Close* and *Export PDF* are put together from Tango's.

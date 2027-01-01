@@ -4,7 +4,9 @@
 #
 #-------------------------------------------------
 
-QT       += core gui widgets network openglwidgets
+# svg: the icons that come with the program (images/icons) are drawn by its plugin, which the
+# deploy tools bring along only for a program linked to it
+QT       += core gui widgets network openglwidgets svg
 
 TARGET = qtmdview
 TEMPLATE = app
@@ -53,6 +55,7 @@ HEADERS += \
     src/contentsview.h \
     src/documentview.h \
     src/glsurface.h \
+    src/icons.h \
     src/mainwindow.h \
     src/markdownhighlighter.h \
     src/markdownrenderer.h \

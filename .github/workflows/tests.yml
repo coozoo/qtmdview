@@ -35,6 +35,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y \
             qt6-base-dev \
+            libqt6svg6-dev \
             qt6-tools-dev \
             qt6-tools-dev-tools \
             qt6-l10n-tools \
