@@ -59,8 +59,8 @@ PreferencesDialog::PreferencesDialog(QWidget *parent)
     lookForm->setRowWrapPolicy(QFormLayout::WrapLongRows);
     lookForm->addRow(tr("Style:"), m_style);
     lookForm->addRow(tr("Colors:"), m_colors);
-    lookForm->addRow(QString(), note(tr("Windows' and macOS's own styles draw in the system's colors: with light or dark "
-                                        "colors they give way to Fusion."), look));
+    lookForm->addRow(QString(), note(tr("Windows', macOS's and KDE's own styles draw in the system's colors: with light "
+                                        "or dark colors they give way to Fusion."), look));
     lookForm->addRow(tr("Language:"), m_language);
     lookForm->addRow(QString(), note(tr("The language changes after a restart."), look));
 #ifndef Q_OS_ANDROID

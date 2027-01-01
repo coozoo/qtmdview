@@ -621,8 +621,8 @@ It is shown read-only, so that saving cannot put those marks into it for good. S
         <translation>Кольори:</translation>
     </message>
     <message>
-        <source>Windows&apos; and macOS&apos;s own styles draw in the system&apos;s colors: with light or dark colors they give way to Fusion.</source>
-        <translation>Власні стилі Windows і macOS малюють кольорами системи: зі світлими чи темними кольорами замість них буде Fusion.</translation>
+        <source>Windows&apos;, macOS&apos;s and KDE&apos;s own styles draw in the system&apos;s colors: with light or dark colors they give way to Fusion.</source>
+        <translation>Власні стилі Windows, macOS і KDE малюють кольорами системи: зі світлими чи темними кольорами замість них буде Fusion.</translation>
     </message>
     <message>
         <source>Language:</source>

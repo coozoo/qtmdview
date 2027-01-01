@@ -606,7 +606,7 @@ It is shown read-only, so that saving cannot put those marks into it for good. S
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Windows&apos; and macOS&apos;s own styles draw in the system&apos;s colors: with light or dark colors they give way to Fusion.</source>
+        <source>Windows&apos;, macOS&apos;s and KDE&apos;s own styles draw in the system&apos;s colors: with light or dark colors they give way to Fusion.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

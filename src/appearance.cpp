@@ -234,10 +234,11 @@ void Appearance::apply()
     QString chosen = QStyleFactory::keys().contains(wanted, Qt::CaseInsensitive) ? wanted : platformStyle;
     // Our light or dark colours need a style that draws with them. Windows' and macOS's own draw
     // their buttons and menus as the system does, whatever the palette: our dark theme's light
-    // text on their light grey, or windows11's dark menus under our dark text. They are Fusion
-    // then, also when chosen (the preferences say so).
+    // text on their light grey, or windows11's dark menus under our dark text. KDE's Breeze paints
+    // the menu bar and the tool bars in the KDE scheme's header colours. They are Fusion then,
+    // also when chosen (the preferences say so).
     static const QStringList nativeStyles = {QStringLiteral("windowsvista"), QStringLiteral("windows11"),
-                                             QStringLiteral("macos")};
+                                             QStringLiteral("macos"), QStringLiteral("breeze")};
     if (scheme != Colors::System && nativeStyles.contains(chosen, Qt::CaseInsensitive))
         chosen = QStringLiteral("Fusion");
 
