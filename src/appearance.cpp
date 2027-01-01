@@ -6,6 +6,7 @@
 #include <QPalette>
 #include <QSettings>
 #include <QStyle>
+#include <QStyleHints>
 #include <QStyleFactory>
 #include <QTranslator>
 
@@ -148,6 +149,42 @@ double contrast(double a, double b)
     return ((std::max)(a, b) + 0.05) / ((std::min)(a, b) + 0.05);
 }
 
+// Text on a highlight (a menu's item, a list's): the palette's own colour where it reads there,
+// else black or white, whichever reads better. Android's colours from the wallpaper (Material You)
+// came as a light highlight with white text on it.
+void readableHighlightedText()
+{
+    const double minContrast = 4.5;  // WCAG's level for ordinary text
+    const QPalette now = QApplication::palette();
+    const double highlight = relativeLuminance(now.color(QPalette::Highlight));
+    const QColor text = now.color(QPalette::HighlightedText);
+    if (contrast(highlight, relativeLuminance(text)) >= minContrast)
+        return;
+    const QColor better = contrast(highlight, 0) >= contrast(highlight, 1) ? QColor(Qt::black) : QColor(Qt::white);
+    // only this colour: the others stay the platform's, and follow it when it changes
+    QPalette readable;
+    readable.setColor(QPalette::HighlightedText, better);
+    QApplication::setPalette(readable);
+}
+
+// The system's colours. On Android ours instead, light or dark as the system is: its own come from
+// the wallpaper (Material You), a light highlight that even its text could not be read on.
+// Elsewhere the platform's, with text on the highlight made readable where it is not.
+void applySystemColors(bool first)
+{
+#if defined(Q_OS_ANDROID) && QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+    Q_UNUSED(first)
+    const bool dark = QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
+    QApplication::setPalette(dark ? darkPalette() : lightPalette());
+#else
+    // a default-constructed palette hands the colours back to the platform; at start there is
+    // nothing to hand back
+    if (!first)
+        QApplication::setPalette(QPalette());
+    readableHighlightedText();
+#endif
+}
+
 } // namespace
 
 QColor Appearance::readableHighlight(const QPalette &palette)
@@ -205,12 +242,18 @@ void Appearance::apply()
     case Colors::Dark: QApplication::setPalette(darkPalette()); break;
     case Colors::Light: QApplication::setPalette(lightPalette()); break;
     case Colors::System:
-        // a default-constructed palette hands the colours back to the platform; at start there
-        // is nothing to hand back
-        if (!first)
-            QApplication::setPalette(QPalette());
+        applySystemColors(first);
         break;
     }
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+    // the system turned light or dark
+    if (first) {
+        QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, qApp, [] {
+            if (colors() == Colors::System)
+                applySystemColors(false);
+        });
+    }
+#endif
     if (!styleSheet.isEmpty())
         qApp->setStyleSheet(styleSheet);
 }
