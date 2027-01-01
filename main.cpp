@@ -19,7 +19,7 @@
 
 #include <cstdio>
 
-const QString APP_VERSION = "0.02";
+const QString APP_VERSION = "0.03";
 
 namespace {
 
