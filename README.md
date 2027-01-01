@@ -4,6 +4,8 @@
 [![Tests](https://github.com/coozoo/qtmdview/actions/workflows/tests.yml/badge.svg)](https://github.com/coozoo/qtmdview/actions/workflows/tests.yml)
 [![Copr build status](https://copr.fedorainfracloud.org/coprs/yura/qtmdview/package/qtmdview/status_image/last_build.png)](https://copr.fedorainfracloud.org/coprs/yura/qtmdview/package/qtmdview/)
 
+**[Download page](https://coozoo.github.io/qtmdview/)**: the newest version for your system in one click.
+
 ## Pre-story
 
 Today AI generates lot of complicated markdown files and often you need to read them. I've tried different readers and each of them has some problems, some not supported for long time. So I started my own with AI. 
@@ -58,7 +60,8 @@ browser inside, and the program is a few megabytes.
 ## Installation
 
 Packages for Linux (AppImage, .deb), Windows (installer or zip), macOS and Android (an APK for
-64-bit phones) are on the [releases page](https://github.com/coozoo/qtmdview/releases).
+64-bit phones) are on the [releases page](https://github.com/coozoo/qtmdview/releases), and the
+[download page](https://coozoo.github.io/qtmdview/) picks the one for your system.
 
 Fedora, from [Copr](https://copr.fedorainfracloud.org/coprs/yura/qtmdview/):
 

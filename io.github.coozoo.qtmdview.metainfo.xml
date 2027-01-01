@@ -23,7 +23,8 @@
     </ul>
   </description>
   <launchable type="desktop-id">qtmdview.desktop</launchable>
-  <url type="homepage">https://github.com/coozoo/qtmdview</url>
+  <url type="homepage">https://coozoo.github.io/qtmdview/</url>
+  <url type="vcs-browser">https://github.com/coozoo/qtmdview</url>
   <url type="bugtracker">https://github.com/coozoo/qtmdview/issues</url>
   <categories>
     <category>Office</category>
