@@ -6,7 +6,16 @@
 #include <qlitehtmlwidget.h>
 
 #include <QScrollBar>
+#include <QTimer>
 #include <QUrl>
+
+#include <map>
+#include <memory>
+#include <vector>
+
+class QOpenGLTexture;
+class QOpenGLTextureBlitter;
+class ScrollIndicator;
 
 
 // The rendered document: Markdown made HTML and drawn by litehtml.
@@ -24,6 +33,7 @@ public:
     static constexpr double zoomStep = 1.1;
 
     explicit DocumentView(QWidget *parent = nullptr);
+    ~DocumentView() override;
 
     // `file` is where relative links and pictures are found; the place in the document is kept
     // when it is the one shown already
@@ -86,6 +96,15 @@ public:
 
     void copy();
 
+    // a thin bar on the page while it scrolls, in place of the scroll bar (ScrollIndicator); only
+    // where OpenGL draws the page
+    void setScrollIndicator();
+
+    // A pinch going on: the page shown larger by `factor` about `center` (in the viewport), from
+    // what is drawn already; when `done`, the zoom made that much larger, laid out again, with the
+    // same text under `center`
+    void pinch(double factor, const QPoint &center, bool done);
+
 signals:
     // drawn anew: the headings may have changed
     void rendered();
@@ -102,6 +121,9 @@ signals:
 protected:
     void changeEvent(QEvent *event) override;
     void showEvent(QShowEvent *event) override;
+    bool viewportEvent(QEvent *event) override;
+    void updateViewport(const QRect &rect = QRect()) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
     void wheelEvent(QWheelEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
@@ -110,6 +132,38 @@ protected:
     void keyPressEvent(QKeyEvent *event) override;
 
 private:
+    // the whole viewport drawn, from its background up (an OpenGL viewport keeps nothing between
+    // two drawings)
+    void paintWhole();
+    bool m_glViewport = false;  // drawn by OpenGL, not into the window's image
+    ScrollIndicator *m_indicator = nullptr;
+
+    // The page drawn by OpenGL is drawn in strips kept as textures (tiles): a scroll puts those
+    // drawn already on the screen, and draws only those coming into sight; a change draws again
+    // those it touches. Those out of reach are let go, so that what is kept is a little more than
+    // a screen's worth, however long the document. Each is drawn into a picture, uploaded, and the
+    // picture let go: the GPU's copy is the only one.
+    std::unique_ptr<QOpenGLTexture> drawTile(int index, qreal scale) const;
+    std::map<int, std::unique_ptr<QOpenGLTexture>> m_tiles;  // by their place, in tileHeight steps
+    // tiles let go outside a drawing (no OpenGL context then), deleted at the next
+    std::vector<std::unique_ptr<QOpenGLTexture>> m_staleTiles;
+    void dropTile(std::map<int, std::unique_ptr<QOpenGLTexture>>::iterator tile);
+    void dropTiles();
+    std::unique_ptr<QOpenGLTextureBlitter> m_blitter;
+    void releaseOpenGL();
+    QMetaObject::Connection m_contextGone;
+    // what they were drawn for: another width, scale (device pixels) or sideways scroll draws all
+    // of them again
+    int m_tilesWidth = 0;
+    qreal m_tilesScale = 0;
+    int m_tilesScrollX = 0;
+    double m_pinchFactor = 1;  // a pinch going on: the tiles shown this much larger
+    QPoint m_pinchCenter;
+    bool m_keepIndicator = false;  // the scroll position set back after drawing, not scrolled
+    // the scroll bar drawn at most once in this long while the page scrolls by other means
+    QTimer m_barTimer;
+    bool m_barStepsSkipped = false;  // the page moved while the bar was left as it was
+
     // The Markdown made HTML and laid out again
     void renderMarkdown();
     // drawn again with the same text at the top

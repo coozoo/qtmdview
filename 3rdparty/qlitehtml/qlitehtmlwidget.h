@@ -87,6 +87,15 @@ protected:
     void contextMenuEvent(QContextMenuEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
     bool viewportEvent(QEvent *event) override;
+    // qtmdview: the pixels already drawn moved, only what comes into sight drawn
+    void scrollContentsBy(int dx, int dy) override;
+    // qtmdview: a part of the page changed, in the viewport's pixels (the whole page when null):
+    // every change goes through here, for a view that keeps what it drew
+    virtual void updateViewport(const QRect &rect = QRect());
+    // qtmdview: the page drawn at the painter's origin, from `top` down for `height` (in the
+    // viewport's pixels, from the top of the document), at the zoom and the sideways scroll there
+    // are
+    void drawPage(QPainter *painter, int top, int height);
 
 private:
     void updateHightlightedLink();

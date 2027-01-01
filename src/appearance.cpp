@@ -6,9 +6,12 @@
 #include <QPalette>
 #include <QSettings>
 #include <QStyle>
+#include <QStyleHints>
 #include <QStyleFactory>
 #include <QTranslator>
 
+#include <algorithm>
+#include <cmath>
 #include <iterator>
 
 namespace {
@@ -16,6 +19,7 @@ namespace {
 const char styleKey[] = "appearance/style";
 const char colorsKey[] = "appearance/colorScheme";
 const char languageKey[] = "appearance/language";
+const char openGLKey[] = "appearance/openGL";
 // as Colors has them, in its order
 const char *const colorWords[] = {"system", "light", "dark"};
 static_assert(std::size(colorWords) == int(Appearance::Colors::Dark) + 1);
@@ -103,6 +107,108 @@ void Appearance::setLanguage(const QString &language)
     QSettings().setValue(languageKey, language);
 }
 
+bool Appearance::openGL()
+{
+    if (qEnvironmentVariableIsSet("QTMDVIEW_RASTER"))
+        return false;
+    if (qEnvironmentVariableIsSet("QTMDVIEW_OPENGL"))
+        return true;
+#ifdef Q_OS_ANDROID
+    return true;
+#else
+    return openGLSetting();
+#endif
+}
+
+bool Appearance::openGLSetting()
+{
+    return QSettings().value(openGLKey, false).toBool();
+}
+
+bool Appearance::openGLForced()
+{
+    return qEnvironmentVariableIsSet("QTMDVIEW_RASTER") || qEnvironmentVariableIsSet("QTMDVIEW_OPENGL");
+}
+
+void Appearance::setOpenGL(bool on)
+{
+    QSettings().setValue(openGLKey, on);
+}
+
+namespace {
+
+// WCAG's relative luminance of a colour, and the contrast of two
+double relativeLuminance(const QColor &color)
+{
+    const auto linear = [](double c) { return c <= 0.03928 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4); };
+    return 0.2126 * linear(color.redF()) + 0.7152 * linear(color.greenF()) + 0.0722 * linear(color.blueF());
+}
+
+double contrast(double a, double b)
+{
+    return ((std::max)(a, b) + 0.05) / ((std::min)(a, b) + 0.05);
+}
+
+// Text on a highlight (a menu's item, a list's): the palette's own colour where it reads there,
+// else black or white, whichever reads better. Android's colours from the wallpaper (Material You)
+// came as a light highlight with white text on it.
+void readableHighlightedText()
+{
+    const double minContrast = 4.5;  // WCAG's level for ordinary text
+    const QPalette now = QApplication::palette();
+    const double highlight = relativeLuminance(now.color(QPalette::Highlight));
+    const QColor text = now.color(QPalette::HighlightedText);
+    if (contrast(highlight, relativeLuminance(text)) >= minContrast)
+        return;
+    const QColor better = contrast(highlight, 0) >= contrast(highlight, 1) ? QColor(Qt::black) : QColor(Qt::white);
+    // only this colour: the others stay the platform's, and follow it when it changes
+    QPalette readable;
+    readable.setColor(QPalette::HighlightedText, better);
+    QApplication::setPalette(readable);
+}
+
+// The system's colours. On Android ours instead, light or dark as the system is: its own come from
+// the wallpaper (Material You), a light highlight that even its text could not be read on.
+// Elsewhere the platform's, with text on the highlight made readable where it is not.
+void applySystemColors(bool first)
+{
+#if defined(Q_OS_ANDROID) && QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+    Q_UNUSED(first)
+    const bool dark = QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
+    QApplication::setPalette(dark ? darkPalette() : lightPalette());
+#else
+    // a default-constructed palette hands the colours back to the platform; at start there is
+    // nothing to hand back
+    if (!first)
+        QApplication::setPalette(QPalette());
+    readableHighlightedText();
+#endif
+}
+
+} // namespace
+
+QColor Appearance::readableHighlight(const QPalette &palette)
+{
+    // the highlight's share in it, lowered in steps of 0.05 from 0.4 to 0.1 until the text reads
+    const int maxSteps = 8;
+    const int minSteps = 2;
+    const double step = 0.05;
+    const double wanted = 7;
+    const QColor base = palette.color(QPalette::Base);
+    const QColor highlight = palette.color(QPalette::Highlight);
+    const double text = relativeLuminance(palette.color(QPalette::Text));
+    QColor fill;
+    for (int steps = maxSteps; steps >= minSteps; --steps) {
+        const double share = steps * step;
+        fill = QColor::fromRgbF(base.redF() + (highlight.redF() - base.redF()) * share,
+                                base.greenF() + (highlight.greenF() - base.greenF()) * share,
+                                base.blueF() + (highlight.blueF() - base.blueF()) * share);
+        if (contrast(text, relativeLuminance(fill)) >= wanted)
+            break;
+    }
+    return fill;
+}
+
 void Appearance::apply()
 {
     // what the platform gave, before anything was changed
@@ -136,12 +242,18 @@ void Appearance::apply()
     case Colors::Dark: QApplication::setPalette(darkPalette()); break;
     case Colors::Light: QApplication::setPalette(lightPalette()); break;
     case Colors::System:
-        // a default-constructed palette hands the colours back to the platform; at start there
-        // is nothing to hand back
-        if (!first)
-            QApplication::setPalette(QPalette());
+        applySystemColors(first);
         break;
     }
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+    // the system turned light or dark
+    if (first) {
+        QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, qApp, [] {
+            if (colors() == Colors::System)
+                applySystemColors(false);
+        });
+    }
+#endif
     if (!styleSheet.isEmpty())
         qApp->setStyleSheet(styleSheet);
 }

@@ -23,10 +23,12 @@
 #include <QRegularExpression>
 #include <QScreen>
 #include <QTextLayout>
+#include <QTextOption>
 #include <QUrl>
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <queue>
 
 QT_BEGIN_NAMESPACE
@@ -596,6 +598,7 @@ void DocumentContainerPrivate::delete_font(litehtml::uint_ptr hFont)
 {
     auto font = reinterpret_cast<Font *>(hFont);
     delete font;
+    m_texts.clear();  // its runs of text, before another font gets its address
 }
 
 litehtml::pixel_t DocumentContainerPrivate::text_width(const char *text, litehtml::uint_ptr hFont)
@@ -611,9 +614,27 @@ void DocumentContainerPrivate::draw_text(litehtml::uint_ptr hdc,
                                          const litehtml::position &pos)
 {
     auto painter = toQPainter(hdc);
-    painter->setFont(toQFont(hFont));
     painter->setPen(toQColor(color));
-    painter->drawText(toQRectF(pos), 0, QString::fromUtf8(text));
+    // at most this many runs kept, however long the document: then laid out anew as they come
+    // (a few screens' worth: the page drawn in tiles, a run is drawn again only with its tile)
+    static const qsizetype maxTexts = 4000;
+    const QFont font = toQFont(hFont);
+    painter->setFont(font);
+    // looked up by the bytes where they are; copied only into a key that is kept
+    auto it = m_texts.find({hFont, QByteArray::fromRawData(text, qsizetype(strlen(text)))});
+    if (it == m_texts.end()) {
+        if (m_texts.size() >= maxTexts)
+            m_texts.clear();
+        QStaticText staticText(QString::fromUtf8(text));
+        staticText.setTextFormat(Qt::PlainText);
+        // in the painter's direction, as drawText() laid it out; laid out when first drawn (for
+        // the painter's whole transformation, the screen's scale in it, which prepare() is not)
+        QTextOption option = staticText.textOption();
+        option.setTextDirection(painter->layoutDirection());
+        staticText.setTextOption(option);
+        it = m_texts.insert({hFont, QByteArray(text)}, staticText);
+    }
+    painter->drawStaticText(toQRectF(pos).topLeft(), it.value());
 }
 
 litehtml::pixel_t DocumentContainerPrivate::pt_to_px(float pt) const
@@ -822,14 +843,50 @@ void DocumentContainerPrivate::get_image_size(const char *src,
     sz.height = pm.height();
 }
 
+// qtmdview: how the selection is mixed (drawSelection): the highlight's share in it, lowered in
+// steps until the text has this contrast over it (the WCAG ratio; 7 is its stricter level)
+static const int maxSelectionSteps = 8;  // 0.4
+static const int minSelectionSteps = 2;  // 0.1
+static const double selectionShareStep = 0.05;
+static const double selectionContrast = 7;
+
+// WCAG's relative luminance of a colour, and the contrast of two
+static double relativeLuminance(const QColor &color)
+{
+    const auto linear = [](double c) { return c <= 0.03928 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4); };
+    return 0.2126 * linear(color.redF()) + 0.7152 * linear(color.greenF()) + 0.0722 * linear(color.blueF());
+}
+
+static double contrast(double a, double b)
+{
+    return ((std::max)(a, b) + 0.05) / ((std::min)(a, b) + 0.05);
+}
+
 void DocumentContainerPrivate::drawSelection(QPainter *painter, const QRect &clip) const
 {
     painter->save();
     painter->setClipRect(clip, Qt::IntersectClip);
+    // qtmdview: the highlight mixed into the page's own colour, as much of it as leaves the text
+    // (which keeps its colour over the selection) well readable: a light highlight under a dark
+    // theme's light text (Android's) left it hard to read
+    const QPalette palette = m_paletteCallback();
+    const QColor base = palette.color(QPalette::Base);
+    const QColor highlight = palette.color(QPalette::Highlight);
+    const double textLuminance = relativeLuminance(palette.color(QPalette::Text));
+    const auto mixed = [&](double share) {
+        return QColor::fromRgbF(base.redF() + (highlight.redF() - base.redF()) * share,
+                                base.greenF() + (highlight.greenF() - base.greenF()) * share,
+                                base.blueF() + (highlight.blueF() - base.blueF()) * share);
+    };
+    QColor fill;
+    for (int steps = maxSelectionSteps; steps >= minSelectionSteps; --steps) {
+        fill = mixed(steps * selectionShareStep);
+        if (contrast(textLuminance, relativeLuminance(fill)) >= selectionContrast)
+            break;
+    }
     for (const QRectF &r : m_selection.selection) {
         const QRectF clientRect = r.translated(-m_scrollPosition.x(), -m_scrollPosition.y());
-        const QPalette palette = m_paletteCallback();
-        painter->fillRect(clientRect, palette.brush(QPalette::Highlight));
+        painter->fillRect(clientRect, fill);
     }
     painter->restore();
 }
@@ -1296,6 +1353,7 @@ void DocumentContainer::setDocument(const QByteArray &data, DocumentContainerCon
     d->m_animations.clear();
     d->clearSelection();
     d->m_importedCss.clear();
+    d->m_texts.clear();
     d->m_document = litehtml::document::createFromString(data.constData(),
                                                          d.get(),
                                                          context->d->masterCss.toUtf8().constData());

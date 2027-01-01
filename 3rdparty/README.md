@@ -43,6 +43,19 @@ Each is small and worth offering upstream:
   * `selectionAnchor()`: where the selection starts or ends, as an attribute of the nearest
     element around it (the view's runs of text carry their place in the source, `data-src`) and
     the characters from that element's start; the source then selects exactly what the view did.
+  * `scrollContentsBy()` moves the pixels already drawn and has only what comes into sight drawn
+    (at zoom 1: the scroll bars count the page's unzoomed pixels). QAbstractScrollArea's own drew
+    the whole page again for every step of a scroll: on a phone, most of a core while a finger
+    moved it.
+  * Every change to the page goes through the virtual `updateViewport()`, and `drawPage()` draws
+    a strip of it into any painter: the view keeps the page drawn in tiles, and draws again only
+    those a change touches. A find that scrolls to its match also has the selection drawn again.
+  * The selection is filled with the highlight colour mixed into the page's background, as much of
+    it as leaves the text 7:1 contrast (WCAG's stricter level): the text keeps its own colour over
+    it, and a light highlight under a dark theme's light text (Android's) left it hard to read.
+  * Text is laid out once per run of text and font (`QStaticText`, kept by `DocumentContainer`
+    until the document or its fonts go): `QPainter::drawText()` itemized and shaped every run
+    again each time it was drawn.
 * `litehtml.patch`
   * Drawing skips blocks of the flow that lie wholly outside the part being drawn. litehtml walked
     the whole document for every repaint and every printed page; a PDF export was pages ×

@@ -17,6 +17,7 @@
 #include <QPoint>
 #include <QRect>
 #include <QSet>
+#include <QStaticText>
 #include <QString>
 #include <QVector>
 
@@ -173,6 +174,11 @@ public: // document_container API
     void clearSelection();
 
     QPaintDevice *m_paintDevice = nullptr;
+    // qtmdview: each run of text laid out once, by its font and its bytes: QPainter::drawText()
+    // laid it out again (itemized and shaped it) every time it was drawn, which was most of what
+    // a scroll cost on a phone. Before the document, so that it outlives it: the document's fonts,
+    // deleted as it goes, clear it (delete_font)
+    QHash<QPair<litehtml::uint_ptr, QByteArray>, QStaticText> m_texts;
     litehtml::document::ptr m_document;
     litehtml::media_type mediaType = litehtml::media_type_screen;
     Index m_index;

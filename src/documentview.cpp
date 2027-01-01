@@ -1,5 +1,8 @@
 #include "documentview.h"
 
+#include "glsurface.h"
+#include "scrollindicator.h"
+
 #include <QApplication>
 #include <QClipboard>
 #include <QDesktopServices>
@@ -11,18 +14,47 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMouseEvent>
+#include <QOpenGLContext>
+#include <QOpenGLFunctions>
+#include <QOpenGLTexture>
+#include <QOpenGLTextureBlitter>
+#include <QOpenGLWidget>
+#include <QPainter>
 #include <QPalette>
+#include <QScopedValueRollback>
 #include <QTimer>
 #include <QWheelEvent>
 
 #include <algorithm>
+#if defined(__GLIBC__) || defined(Q_OS_ANDROID)
+#include <malloc.h>
+#endif
 #include <cmath>
+#include <utility>
 
 namespace {
 
 const qint64 maxResourceSize = 64 * 1024 * 1024;
 const int wheelStep = 120;  // QWheelEvent's angle for one notch
 const int wheelPixels = 48;  // how far a code block scrolls sideways for one notch
+const int tileHeight = 128;  // in the viewport's pixels
+const int tilesKeptAround = 1;  // above and below those in sight
+
+// A scroll bar drawn with each step has the whole window's image copied each time (it is beside
+// the OpenGL page): drawn this often at most, the page itself moving with every step
+const int scrollBarFrameMs = 50;
+
+// Memory freed with the last document (its pictures above all) given back to the system: the
+// allocator keeps it otherwise, for the program to use again, and the program looked as large as
+// with the largest document it had shown
+void releaseFreedMemory()
+{
+#if defined(__GLIBC__)
+    malloc_trim(0);
+#elif defined(Q_OS_ANDROID) && defined(M_PURGE)
+    mallopt(M_PURGE, 0);
+#endif
+}
 
 bool isMarkdownFile(const QString &path)
 {
@@ -49,6 +81,46 @@ const QString &cssTemplate()
 DocumentView::DocumentView(QWidget *parent)
     : QLiteHtmlWidget(parent)
 {
+    if (GlSurface::enabled()) {
+        setViewport(new GlSurface([this] { paintWhole(); }));
+        // (litehtml's painter wiped the page's own background, past the end of a short document;
+        // paintWhole fills it)
+        viewport()->setAutoFillBackground(false);
+        m_glViewport = true;
+    }
+    if (m_glViewport) {
+        // A step of a scroll is drawn; the bar is then left as it is (its updates off, from right
+        // after it was drawn, when nothing is waiting to be drawn: a bar with its updates off is
+        // skipped, its place left blank) until the time is up, and drawn again where it is then
+        m_barTimer.setSingleShot(true);
+        m_barTimer.setInterval(scrollBarFrameMs);
+        connect(&m_barTimer, &QTimer::timeout, this, [this] {
+            // drawn again only when a step was left out: setUpdatesEnabled(true) draws it anyway
+            if (std::exchange(m_barStepsSkipped, false))
+                verticalScrollBar()->setUpdatesEnabled(true);
+            else {
+                // what setUpdatesEnabled(false) set, without its repaint
+                verticalScrollBar()->setAttribute(Qt::WA_UpdatesDisabled, false);
+                verticalScrollBar()->setAttribute(Qt::WA_ForceUpdatesDisabled, false);
+            }
+        });
+        verticalScrollBar()->installEventFilter(this);
+        connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
+            // not where the indicator stands in for it, nor while its slider is dragged
+            if (!verticalScrollBar()->isVisible() || verticalScrollBar()->isSliderDown())
+                return;
+            if (m_barTimer.isActive())
+                m_barStepsSkipped = true;
+            else
+                m_barTimer.start();
+        });
+        // the slider follows the mouse that drags it
+        connect(verticalScrollBar(), &QScrollBar::sliderPressed, this, [this] {
+            m_barTimer.stop();
+            m_barStepsSkipped = false;
+            verticalScrollBar()->setUpdatesEnabled(true);
+        });
+    }
     setResourceHandler(&DocumentView::loadResource);
     connect(this, &QLiteHtmlWidget::linkClicked, this, &DocumentView::followLink);
     // the name of a link's target, where the mouse is over one, as a browser shows it
@@ -71,10 +143,12 @@ void DocumentView::setMarkdown(const QByteArray &markdown, const QUrl &file)
     if (sameFile) {
         // QLiteHtmlWidget goes to the top with a new text; an edit or a reload should not move it
         const int position = verticalScrollBar()->value();
+        const QScopedValueRollback keep(m_keepIndicator, true);
         renderMarkdown();
         verticalScrollBar()->setValue(position);
     } else {
         renderMarkdown();
+        releaseFreedMemory();
     }
 }
 
@@ -113,6 +187,7 @@ void DocumentView::rerenderInPlace()
     }
     // the same text at the top, though the blocks above it grew or shrank
     const double line = topLine();
+    const QScopedValueRollback keep(m_keepIndicator, true);
     renderMarkdown();
     verticalScrollBar()->setValue(lineY(line));
 }
@@ -437,6 +512,202 @@ void DocumentView::showEvent(QShowEvent *event)
         m_restyleOnShow = false;
         rerenderInPlace();
     }
+}
+
+bool DocumentView::viewportEvent(QEvent *event)
+{
+    // an OpenGL viewport draws itself (paintWhole), also when Qt does not ask for it
+    // with a paint event (after a resize)
+    if (m_glViewport) {
+        if (event->type() == QEvent::Paint)
+            return false;
+        // the view lays out for the new size, and the viewport makes its surface that size: the
+        // scroll area keeps a resize to itself, and the surface kept the size it was made with
+        if (event->type() == QEvent::Resize) {
+            QLiteHtmlWidget::viewportEvent(event);
+            return false;
+        }
+    }
+    return QLiteHtmlWidget::viewportEvent(event);
+}
+
+void DocumentView::paintWhole()
+{
+    const QRect all = viewport()->rect();
+    const qreal scale = viewport()->devicePixelRatioF();
+    const int scrollX = horizontalScrollBar()->value();
+    m_staleTiles.clear();  // (the context is current now)
+    if (all.width() != m_tilesWidth || scale != m_tilesScale || scrollX != m_tilesScrollX) {
+        m_tiles.clear();
+        m_tilesWidth = all.width();
+        m_tilesScale = scale;
+        m_tilesScrollX = scrollX;
+    }
+    // the page's top on a whole device pixel: the tiles drawn on the screen's pixels exactly
+    const double top = std::round(verticalScrollBar()->value() * zoomFactor() * scale) / scale;
+    // in a pinch, the part of the page shown about its centre, larger or smaller
+    const double pinch = m_pinchFactor;
+    const QPointF center = m_pinchCenter;
+    const int first = (std::max)(0, int((top + center.y() - center.y() / pinch) / tileHeight));
+    // none past the document's end
+    const int lastOfPage = int(std::ceil(documentHeight() * zoomFactor() / tileHeight));
+    const int last = (std::min)(lastOfPage, int((top + center.y() + (all.height() - center.y()) / pinch) / tileHeight));
+    for (auto it = m_tiles.begin(); it != m_tiles.end();) {
+        if (it->first < first - tilesKeptAround || it->first > last + tilesKeptAround)
+            it = m_tiles.erase(it);
+        else
+            ++it;
+    }
+
+    QOpenGLFunctions *gl = QOpenGLContext::currentContext()->functions();
+    const QColor base = viewport()->palette().color(QPalette::Base);
+    gl->glClearColor(base.redF(), base.greenF(), base.blueF(), 1);
+    gl->glClear(GL_COLOR_BUFFER_BIT);
+    gl->glDisable(GL_BLEND);
+    if (!m_blitter) {
+        m_blitter = std::make_unique<QOpenGLTextureBlitter>();
+        if (!m_blitter->create()) {
+            // no tiles then: the page drawn whole each time, as before them
+            m_blitter.reset();
+            QPaintEvent whole(all);
+            QLiteHtmlWidget::paintEvent(&whole);
+            return;
+        }
+        // Qt may make the viewport a new context (Android's lost after the program was in the
+        // background, another window): what belongs to the old one goes with it
+        m_contextGone = connect(QOpenGLContext::currentContext(), &QOpenGLContext::aboutToBeDestroyed, this,
+                                &DocumentView::releaseOpenGL);
+    }
+    const QRect target(QPoint(), all.size() * scale);
+    m_blitter->bind();
+    for (int index = first; index <= last; ++index) {
+        auto it = m_tiles.find(index);
+        if (it == m_tiles.end()) {
+            // in a pinch, only those drawn already: zoomed far out, the part shown is many screens
+            // tall, and all of it is drawn again at the new zoom anyway
+            if (pinch != 1)
+                continue;
+            it = m_tiles.emplace(index, drawTile(index, scale)).first;
+        }
+        // where it goes, made larger about the pinch's centre, in device pixels
+        const QRectF place(0, index * tileHeight - top, all.width(), tileHeight);
+        const QRectF shown((place.topLeft() - center) * pinch + center, place.size() * pinch);
+        const QRectF device(shown.topLeft() * scale, shown.size() * scale);
+        m_blitter->blit(it->second->textureId(), QOpenGLTextureBlitter::targetTransform(device, target),
+                        QOpenGLTextureBlitter::OriginTopLeft);
+    }
+    m_blitter->release();
+
+    if (m_indicator) {
+        QPainter painter(viewport());
+        m_indicator->draw(&painter);
+    }
+}
+
+std::unique_ptr<QOpenGLTexture> DocumentView::drawTile(int index, qreal scale) const
+{
+    // opaque: text drawn on it can be antialiased by subpixels where the system does that
+    QImage tile(QSize(viewport()->width(), tileHeight) * scale, QImage::Format_RGB32);
+    tile.setDevicePixelRatio(scale);
+    tile.fill(viewport()->palette().color(QPalette::Base));
+    {
+        QPainter painter(&tile);
+        const_cast<DocumentView *>(this)->drawPage(&painter, index * tileHeight, tileHeight);
+    }
+    auto texture = std::make_unique<QOpenGLTexture>(tile, QOpenGLTexture::DontGenerateMipMaps);
+    texture->setMinMagFilters(QOpenGLTexture::Linear, QOpenGLTexture::Linear);
+    texture->setWrapMode(QOpenGLTexture::ClampToEdge);
+    return texture;
+}
+
+void DocumentView::dropTile(std::map<int, std::unique_ptr<QOpenGLTexture>>::iterator tile)
+{
+    m_staleTiles.push_back(std::move(tile->second));
+    m_tiles.erase(tile);
+}
+
+void DocumentView::dropTiles()
+{
+    while (!m_tiles.empty())
+        dropTile(m_tiles.begin());
+}
+
+void DocumentView::releaseOpenGL()
+{
+    // textures go with their context current; all drawn again in the next one
+    disconnect(m_contextGone);
+    auto *surface = static_cast<QOpenGLWidget *>(viewport());
+    surface->makeCurrent();
+    m_tiles.clear();
+    m_staleTiles.clear();
+    m_blitter.reset();
+    surface->doneCurrent();
+    m_tilesWidth = 0;
+}
+
+DocumentView::~DocumentView()
+{
+    // (the viewport's context goes after this, with the viewport: not to be told then)
+    if (m_glViewport)
+        releaseOpenGL();
+}
+
+void DocumentView::pinch(double factor, const QPoint &center, bool done)
+{
+    const double before = zoomFactor();
+    const double after = std::clamp(before * factor, minZoom, maxZoom);
+    m_pinchFactor = 1;
+    if (!done) {
+        // only where OpenGL draws the page from its tiles; elsewhere the zoom waits for the end
+        if (m_glViewport) {
+            m_pinchFactor = after / before;
+            m_pinchCenter = center;
+            viewport()->update();
+        }
+        return;
+    }
+    if (after == before) {
+        viewport()->update();
+        return;
+    }
+    // the source line under the fingers stays there
+    const double line = lineAt(verticalScrollBar()->value() + int(center.y() / before));
+    setZoom(after);
+    verticalScrollBar()->setValue(lineY(line) - int(center.y() / after));
+}
+
+void DocumentView::updateViewport(const QRect &rect)
+{
+    // the tiles under what changed drawn again
+    if (m_glViewport) {
+        if (rect.isNull()) {
+            dropTiles();
+        } else {
+            const double top = verticalScrollBar()->value() * zoomFactor();
+            const int first = int((rect.top() - 1 + top) / tileHeight);
+            const int last = int((rect.bottom() + 1 + top) / tileHeight);
+            for (auto it = m_tiles.lower_bound(first); it != m_tiles.end() && it->first <= last;)
+                dropTile(it++);
+        }
+    }
+    QLiteHtmlWidget::updateViewport(rect);
+}
+
+bool DocumentView::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == verticalScrollBar() && event->type() == QEvent::Paint && m_barTimer.isActive()) {
+        // drawn now; nothing more until the time is up
+        watched->event(event);
+        verticalScrollBar()->setUpdatesEnabled(false);
+        return true;
+    }
+    return QLiteHtmlWidget::eventFilter(watched, event);
+}
+
+void DocumentView::setScrollIndicator()
+{
+    if (m_glViewport && !m_indicator)
+        m_indicator = new ScrollIndicator(this, &m_keepIndicator);
 }
 
 void DocumentView::wheelEvent(QWheelEvent *event)

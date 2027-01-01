@@ -4,7 +4,7 @@
 #
 #-------------------------------------------------
 
-QT       += core gui widgets network
+QT       += core gui widgets network openglwidgets
 
 TARGET = qtmdview
 TEMPLATE = app
@@ -41,6 +41,7 @@ SOURCES += main.cpp \
     src/pdfexport.cpp \
     src/preferencesdialog.cpp \
     src/releasecheck.cpp \
+    src/scrollindicator.cpp \
     src/sourceeditor.cpp \
     src/textfile.cpp \
     src/touchgestures.cpp \
@@ -51,12 +52,14 @@ HEADERS += \
     src/contentspanel.h \
     src/contentsview.h \
     src/documentview.h \
+    src/glsurface.h \
     src/mainwindow.h \
     src/markdownhighlighter.h \
     src/markdownrenderer.h \
     src/pdfexport.h \
     src/preferencesdialog.h \
     src/releasecheck.h \
+    src/scrollindicator.h \
     src/sourceeditor.h \
     src/textfile.h \
     src/touchgestures.h \

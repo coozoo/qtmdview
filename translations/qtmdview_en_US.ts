@@ -548,6 +548,10 @@ It is shown read-only, so that saving cannot put those marks into it for good. S
         <source>More</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Copy</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>MarkdownRenderer</name>
@@ -606,6 +610,14 @@ It is shown read-only, so that saving cannot put those marks into it for good. S
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Draw with OpenGL</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The document and the source drawn by the graphics card: smoother scrolling on a slow processor, but its driver takes about 100 MB more memory. Changes after a restart.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>PDF export</source>
         <translation type="unfinished"></translation>
     </message>
@@ -627,6 +639,14 @@ It is shown read-only, so that saving cannot put those marks into it for good. S
     </message>
     <message>
         <source>The language changes the next time the program starts.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Drawing</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The document is drawn the new way the next time the program starts.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

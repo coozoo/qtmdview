@@ -213,15 +213,50 @@ MainWindow::MainWindow(QWidget *parent)
         },
         [this](const QPoint &pos, int dx) { return m_view->scrollBoxAt(pos, dx); });
     m_editorGestures = new TouchGestures(m_editor, [this](int dy) {
-        m_editorPan += double(dy) / m_editor->fontMetrics().lineSpacing();
-        const int lines = int(m_editorPan);
-        m_editorPan -= lines;
-        if (lines == 0)
-            return true;
+        // whole lines scrolled, the rest of a line shown as a shift of the drawn text
+        const int lineHeight = m_editor->fontMetrics().lineSpacing();
         QScrollBar *bar = m_editor->verticalScrollBar();
         const int before = bar->value();
-        bar->setValue(before + lines);
-        return bar->value() != before;
+        m_editorPan += double(dy) / lineHeight;
+        const int lines = int(std::floor(m_editorPan));
+        // the fraction first: the page follows the scroll bar's change with it (both counted, it
+        // went a line too far, and came back the next frame)
+        m_editorPan -= lines;
+        const bool atEnd = before + lines < bar->minimum() || before + lines >= bar->maximum();
+        if (atEnd)
+            m_editorPan = 0;  // no further
+        m_editor->setPixelShift(int(std::lround(m_editorPan * lineHeight)));
+        if (lines != 0)
+            bar->setValue(before + lines);
+        if (bar->value() == before)
+            syncViewToEditor();  // (else the scroll bar's change did)
+        return bar->value() != before || m_editorPan != 0;
+    });
+    // stopped: on a whole line, so that a tap goes where it is seen
+    connect(m_editorGestures, &TouchGestures::settled, this, [this] {
+        // (not shown as a shift, drawn without OpenGL: kept for the next drag, as a part of a line)
+        if (!m_editor->hasPixelShift())
+            return;
+        const bool next = m_editorPan >= 0.5;
+        m_editorPan = 0;
+        m_editor->setPixelShift(0);
+        QScrollBar *bar = m_editor->verticalScrollBar();
+        const int before = bar->value();
+        if (next)
+            bar->setValue(before + 1);
+        if (bar->value() == before)
+            syncViewToEditor();
+    });
+    // two fingers: the page follows them as they move; the source, with its lines laid out
+    // again, once they are lifted
+    m_viewGestures->setPinch(
+        [this](double factor, const QPoint &center, bool done) { m_view->pinch(factor, center, done); });
+    m_editorGestures->setPinch([this](double factor, const QPoint &, bool done) {
+        if (!done)
+            return;
+        m_editorPan = 0;  // a part of a line of the old size
+        m_editor->setPixelShift(0);
+        m_editor->zoomBy(factor);
     });
     for (TouchGestures *gestures : {m_viewGestures, m_editorGestures}) {
         connect(gestures, &TouchGestures::swiped, this,
@@ -955,7 +990,9 @@ double MainWindow::editorTopLine() const
     const QTextBlock block = m_editor->document()->findBlockByLineNumber(value);
     if (!block.isValid())
         return 0;
-    return block.blockNumber() + double(value - block.firstLineNumber()) / (std::max)(block.lineCount(), 1);
+    // with the part of a line a finger has moved it, where that is shown
+    const double pan = m_editor->hasPixelShift() ? m_editorPan : 0;
+    return block.blockNumber() + (value - block.firstLineNumber() + pan) / (std::max)(block.lineCount(), 1);
 }
 
 void MainWindow::setEditorTopLine(double line)
@@ -964,6 +1001,8 @@ void MainWindow::setEditorTopLine(double line)
     if (!block.isValid())
         return;
     const double fraction = line - block.blockNumber();
+    m_editorPan = 0;
+    m_editor->setPixelShift(0);
     m_editor->verticalScrollBar()->setValue(block.firstLineNumber() + qRound(fraction * (std::max)(block.lineCount(), 1)));
 }
 
@@ -1125,6 +1164,8 @@ void MainWindow::updateCounts(const QString &text)
 void MainWindow::preferences()
 {
     PreferencesDialog dialog(this);
+    if (m_phone)
+        dialog.fitWindow(this);
     dialog.exec();
 }
 
@@ -1663,6 +1704,9 @@ void MainWindow::setupPhoneLayout()
     };
     keepShortcuts(menuBar()->actions());
     m_editMode = Mode::Source;  // the source alone, as the swipe brings it; Split is a tap away
+    // a finger scrolls the page itself; a scroll bar beside it costs each step
+    m_view->setScrollIndicator();
+    m_editor->setScrollIndicator();
     setContextMenuPolicy(Qt::NoContextMenu);  // no list of bars to hide
 
     // a line for a message while there is one, rather than the position and the counts
@@ -1736,6 +1780,27 @@ void MainWindow::setupPhoneLayout()
     m_editor->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_viewGestures->setEnabled(true);
     m_editorGestures->setEnabled(true);
+    // the source has Android's own selection, with its handles and menu
+    m_editorGestures->setHoldSelects(false);
+
+    // no menu to copy the view's selection from: a button for it, at the top while there is one
+    m_copyButton = new QPushButton(tr("Copy"), m_view);
+    m_copyButton->setStyleSheet(QStringLiteral("QPushButton { padding: 10px 24px; }"));
+    m_copyButton->hide();
+    connect(m_copyButton, &QPushButton::clicked, this, [this] {
+        m_view->copy();
+        m_copyButton->hide();
+        statusBar()->showMessage(tr("Copied"), messageMs);
+    });
+    connect(m_view, &DocumentView::selectionMade, this, [this] {
+        m_copyButton->adjustSize();
+        m_copyButton->move((m_view->width() - m_copyButton->width()) / 2, m_view->viewport()->y() + 8);
+        m_copyButton->show();
+        m_copyButton->raise();
+    });
+    // (an ordinary widget over the page: while shown, each step of a scroll copies the window)
+    connect(m_view, &DocumentView::clicked, m_copyButton, &QWidget::hide);
+    connect(m_view->verticalScrollBar(), &QScrollBar::valueChanged, m_copyButton, &QWidget::hide);
 }
 
 void MainWindow::placePhoneBar()

@@ -39,15 +39,28 @@
      {
 --- a/qlitehtml/container_qpainter_p.h
 +++ b/qlitehtml/container_qpainter_p.h
-@@ -16,6 +16,7 @@
+@@ -16,6 +16,8 @@
  #include <QPixmap>
  #include <QPoint>
  #include <QRect>
 +#include <QSet>
++#include <QStaticText>
  #include <QString>
  #include <QVector>
  
-@@ -188,6 +189,20 @@
+@@ -172,6 +174,11 @@
+     void clearSelection();
+ 
+     QPaintDevice *m_paintDevice = nullptr;
++    // qtmdview: each run of text laid out once, by its font and its bytes: QPainter::drawText()
++    // laid it out again (itemized and shaped it) every time it was drawn, which was most of what
++    // a scroll cost on a phone. Before the document, so that it outlives it: the document's fonts,
++    // deleted as it goes, clear it (delete_font)
++    QHash<QPair<litehtml::uint_ptr, QByteArray>, QStaticText> m_texts;
+     litehtml::document::ptr m_document;
+     litehtml::media_type mediaType = litehtml::media_type_screen;
+     Index m_index;
+@@ -188,6 +195,20 @@
      QObject m_animationContext;
      Selection m_selection;
      DocumentContainer::DataCallback m_dataCallback;
@@ -79,7 +92,20 @@
  #if QT_CONFIG(clipboard)
  #include <QClipboard>
  #endif
-@@ -215,8 +217,10 @@
+@@ -21,10 +23,12 @@
+ #include <QRegularExpression>
+ #include <QScreen>
+ #include <QTextLayout>
++#include <QTextOption>
+ #include <QUrl>
+ 
+ #include <algorithm>
+ #include <cmath>
++#include <cstring>
+ #include <queue>
+ 
+ QT_BEGIN_NAMESPACE
+@@ -215,8 +219,10 @@
      // Do not continue down elements that do not cover the position. Exceptions:
      // - elements with 0 size (includes anchors and other weird elements)
      // - html and body, which for some reason have size == viewport size
@@ -91,7 +117,7 @@
          return false /*continue iterating*/;
      }
      // qDebug() << qPrintable(QString(level * 2, ' ')) << element->dump_get_name() << placement << pos;
-@@ -252,6 +256,39 @@
+@@ -252,6 +258,39 @@
      return {};
  }
  
@@ -131,7 +157,7 @@
  static Selection::Element selection_element_at_point(const litehtml::element::ptr &element,
                                                       const QPoint &pos,
                                                       const QPoint &viewportPos,
-@@ -261,7 +298,12 @@
+@@ -261,7 +300,12 @@
      deepest_child_at_point(element,
                             pos,
                             viewportPos,
@@ -145,7 +171,7 @@
                                 const QRectF placement = toQRectF(element->get_placement());
                                 std::string text;
                                 element->get_text(text);
-@@ -439,7 +481,13 @@
+@@ -439,7 +483,13 @@
                  text += textStr.left(element.index);
                  rect.setRight(rect.left() + element.x);
              }
@@ -160,7 +186,98 @@
          }
      };
  
-@@ -802,8 +850,7 @@
+@@ -548,6 +598,7 @@
+ {
+     auto font = reinterpret_cast<Font *>(hFont);
+     delete font;
++    m_texts.clear();  // its runs of text, before another font gets its address
+ }
+ 
+ litehtml::pixel_t DocumentContainerPrivate::text_width(const char *text, litehtml::uint_ptr hFont)
+@@ -563,9 +614,27 @@
+                                          const litehtml::position &pos)
+ {
+     auto painter = toQPainter(hdc);
+-    painter->setFont(toQFont(hFont));
+     painter->setPen(toQColor(color));
+-    painter->drawText(toQRectF(pos), 0, QString::fromUtf8(text));
++    // at most this many runs kept, however long the document: then laid out anew as they come
++    // (a few screens' worth: the page drawn in tiles, a run is drawn again only with its tile)
++    static const qsizetype maxTexts = 4000;
++    const QFont font = toQFont(hFont);
++    painter->setFont(font);
++    // looked up by the bytes where they are; copied only into a key that is kept
++    auto it = m_texts.find({hFont, QByteArray::fromRawData(text, qsizetype(strlen(text)))});
++    if (it == m_texts.end()) {
++        if (m_texts.size() >= maxTexts)
++            m_texts.clear();
++        QStaticText staticText(QString::fromUtf8(text));
++        staticText.setTextFormat(Qt::PlainText);
++        // in the painter's direction, as drawText() laid it out; laid out when first drawn (for
++        // the painter's whole transformation, the screen's scale in it, which prepare() is not)
++        QTextOption option = staticText.textOption();
++        option.setTextDirection(painter->layoutDirection());
++        staticText.setTextOption(option);
++        it = m_texts.insert({hFont, QByteArray(text)}, staticText);
++    }
++    painter->drawStaticText(toQRectF(pos).topLeft(), it.value());
+ }
+ 
+ litehtml::pixel_t DocumentContainerPrivate::pt_to_px(float pt) const
+@@ -774,14 +843,50 @@
+     sz.height = pm.height();
+ }
+ 
++// qtmdview: how the selection is mixed (drawSelection): the highlight's share in it, lowered in
++// steps until the text has this contrast over it (the WCAG ratio; 7 is its stricter level)
++static const int maxSelectionSteps = 8;  // 0.4
++static const int minSelectionSteps = 2;  // 0.1
++static const double selectionShareStep = 0.05;
++static const double selectionContrast = 7;
++
++// WCAG's relative luminance of a colour, and the contrast of two
++static double relativeLuminance(const QColor &color)
++{
++    const auto linear = [](double c) { return c <= 0.03928 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4); };
++    return 0.2126 * linear(color.redF()) + 0.7152 * linear(color.greenF()) + 0.0722 * linear(color.blueF());
++}
++
++static double contrast(double a, double b)
++{
++    return ((std::max)(a, b) + 0.05) / ((std::min)(a, b) + 0.05);
++}
++
+ void DocumentContainerPrivate::drawSelection(QPainter *painter, const QRect &clip) const
+ {
+     painter->save();
+     painter->setClipRect(clip, Qt::IntersectClip);
++    // qtmdview: the highlight mixed into the page's own colour, as much of it as leaves the text
++    // (which keeps its colour over the selection) well readable: a light highlight under a dark
++    // theme's light text (Android's) left it hard to read
++    const QPalette palette = m_paletteCallback();
++    const QColor base = palette.color(QPalette::Base);
++    const QColor highlight = palette.color(QPalette::Highlight);
++    const double textLuminance = relativeLuminance(palette.color(QPalette::Text));
++    const auto mixed = [&](double share) {
++        return QColor::fromRgbF(base.redF() + (highlight.redF() - base.redF()) * share,
++                                base.greenF() + (highlight.greenF() - base.greenF()) * share,
++                                base.blueF() + (highlight.blueF() - base.blueF()) * share);
++    };
++    QColor fill;
++    for (int steps = maxSelectionSteps; steps >= minSelectionSteps; --steps) {
++        fill = mixed(steps * selectionShareStep);
++        if (contrast(textLuminance, relativeLuminance(fill)) >= selectionContrast)
++            break;
++    }
+     for (const QRectF &r : m_selection.selection) {
+         const QRectF clientRect = r.translated(-m_scrollPosition.x(), -m_scrollPosition.y());
+-        const QPalette palette = m_paletteCallback();
+-        painter->fillRect(clientRect, palette.brush(QPalette::Highlight));
++        painter->fillRect(clientRect, fill);
+     }
+     painter->restore();
+ }
+@@ -802,8 +907,7 @@
  
      int index = 0;
      bool inBody = false;
@@ -170,7 +287,7 @@
          m_index.elementToIndex.insert({current, index});
          if (!inBody)
              inBody = isInBody(current);
-@@ -817,7 +864,26 @@
+@@ -817,7 +921,26 @@
                  index += str.size();
              }
          }
@@ -198,7 +315,7 @@
      }
  }
  
-@@ -1081,22 +1147,99 @@
+@@ -1081,22 +1204,99 @@
      const QString urlString = actualUrl.toString(QUrl::None);
      const int lastSlash = urlString.lastIndexOf('/');
      baseurl = urlString.left(lastSlash).toStdString();
@@ -303,15 +420,16 @@
  }
  
  void DocumentContainerPrivate::get_viewport(litehtml::position &viewport) const
-@@ -1152,6 +1295,7 @@
+@@ -1152,6 +1352,8 @@
      d->m_pixmaps.clear();
      d->m_animations.clear();
      d->clearSelection();
 +    d->m_importedCss.clear();
++    d->m_texts.clear();
      d->m_document = litehtml::document::createFromString(data.constData(),
                                                           d.get(),
                                                           context->d->masterCss.toUtf8().constData());
-@@ -1181,6 +1325,8 @@
+@@ -1181,6 +1383,8 @@
      if (!d->m_document)
          return;
      d->m_document->render(width);
@@ -320,7 +438,7 @@
      d->updateSelection();
  }
  
-@@ -1189,7 +1335,111 @@
+@@ -1189,7 +1393,111 @@
      d->drawSelection(painter, clip);
      const QPoint pos = -d->m_scrollPosition;
      const litehtml::position clipRect(clip.x(), clip.y(), clip.width(), clip.height());
@@ -432,7 +550,7 @@
  }
  
  int DocumentContainer::documentWidth() const
-@@ -1226,6 +1476,43 @@
+@@ -1226,6 +1534,43 @@
      return 0;
  }
  
@@ -508,9 +626,56 @@
  
      using ResourceHandler = std::function<QByteArray(QUrl)>;
      void setResourceHandler(const ResourceHandler &handler);
+@@ -71,6 +87,15 @@
+     void contextMenuEvent(QContextMenuEvent *event) override;
+     void keyPressEvent(QKeyEvent *event) override;
+     bool viewportEvent(QEvent *event) override;
++    // qtmdview: the pixels already drawn moved, only what comes into sight drawn
++    void scrollContentsBy(int dx, int dy) override;
++    // qtmdview: a part of the page changed, in the viewport's pixels (the whole page when null):
++    // every change goes through here, for a view that keeps what it drew
++    virtual void updateViewport(const QRect &rect = QRect());
++    // qtmdview: the page drawn at the painter's origin, from `top` down for `height` (in the
++    // viewport's pixels, from the top of the document), at the zoom and the sideways scroll there
++    // are
++    void drawPage(QPainter *painter, int top, int height);
+ 
+ private:
+     void updateHightlightedLink();
 --- a/qlitehtml/qlitehtmlwidget.cpp
 +++ b/qlitehtml/qlitehtmlwidget.cpp
-@@ -565,6 +565,48 @@
+@@ -427,7 +427,7 @@
+     });
+     d->documentContainer.setClipboardCallback([this](bool yes) { emit copyAvailable(yes); });
+     d->documentContainer.setRepaintCallback([this](const QRect &documentRect) {
+-        viewport()->update(fromVirtual(documentRect.translated(-scrollPosition())));
++        updateViewport(fromVirtual(documentRect.translated(-scrollPosition())));
+     });
+ 
+     // TODO adapt mastercss to palette (default text & background color)
+@@ -517,15 +517,14 @@
+     QScrollBar *vBar = verticalScrollBar();
+     const int top = newSelectionCombined.top();
+     const int bottom = newSelectionCombined.bottom() - toVirtual(viewport()->size()).height();
+-    if (success && top < vBar->value() && vBar->minimum() <= top) {
++    if (success && top < vBar->value() && vBar->minimum() <= top)
+         vBar->setValue(top);
+-    } else if (success && vBar->value() < bottom && bottom <= vBar->maximum()) {
++    else if (success && vBar->value() < bottom && bottom <= vBar->maximum())
+         vBar->setValue(bottom);
+-    } else {
+-        viewport()->update(fromVirtual(newSelectionCombined.translated(-scrollPosition())));
+-        for (const QRect &r : std::as_const(oldSelection))
+-            viewport()->update(fromVirtual(r.translated(-scrollPosition())));
+-    }
++    // qtmdview: drawn again either way: scrolled, only what came into sight was
++    updateViewport(fromVirtual(newSelectionCombined.translated(-scrollPosition())));
++    for (const QRect &r : std::as_const(oldSelection))
++        updateViewport(fromVirtual(r.translated(-scrollPosition())));
+     return success;
+ }
+ 
+@@ -565,6 +564,48 @@
          verticalScrollBar()->setValue(std::min(y, verticalScrollBar()->maximum()));
  }
  
@@ -526,7 +691,7 @@
 +    htmlPos(pos, &viewportPos, &documentPos);
 +    if (!d->documentContainer.scrollBoxAt(documentPos, viewportPos, dx))
 +        return false;
-+    viewport()->update();
++    updateViewport();
 +    return true;
 +}
 +
@@ -552,10 +717,106 @@
 +{
 +    if (!d->documentContainer.dragScrollbar(index, dx / d->zoomFactor))
 +        return false;
-+    viewport()->update();
++    updateViewport();
 +    return true;
 +}
 +
  void QLiteHtmlWidget::setResourceHandler(const QLiteHtmlWidget::ResourceHandler &handler)
  {
      d->documentContainer.setDataCallback(handler);
+@@ -628,6 +669,41 @@
+     d->documentContainer.draw(&p, toVirtual(event->rect()));
+ }
+ 
++void QLiteHtmlWidget::scrollContentsBy(int dx, int dy)
++{
++    // the scroll bars count the page's own pixels, before the zoom
++    if (d->zoomFactor == 1)
++        viewport()->scroll(dx, dy);
++    else
++        viewport()->update();
++}
++
++void QLiteHtmlWidget::updateViewport(const QRect &rect)
++{
++    if (rect.isNull())
++        viewport()->update();
++    else
++        viewport()->update(rect);
++}
++
++void QLiteHtmlWidget::drawPage(QPainter *painter, int top, int height)
++{
++    if (!d->documentContainer.hasDocument())
++        return;
++    const qreal zoom = d->zoomFactor;
++    d->documentContainer.setScrollPosition({horizontalScrollBar()->value(), 0});
++    painter->save();
++    painter->translate(0, -top);
++    painter->scale(zoom, zoom);
++    painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
++    painter->setRenderHint(QPainter::Antialiasing, true);
++    const int virtualTop = int(top / zoom);
++    d->documentContainer.draw(painter, QRect(0, virtualTop, int(viewport()->width() / zoom) + 1,
++                                             int((top + height) / zoom) + 2 - virtualTop));
++    painter->restore();
++    d->documentContainer.setScrollPosition(scrollPosition());
++}
++
+ void QLiteHtmlWidget::resizeEvent(QResizeEvent *event)
+ {
+     withFixedTextPosition([this, event] {
+@@ -643,7 +719,7 @@
+     htmlPos(event->pos(), &viewportPos, &pos);
+     const QVector<QRect> areas = d->documentContainer.mouseMoveEvent(pos, viewportPos);
+     for (const QRect &r : areas)
+-        viewport()->update(fromVirtual(r.translated(-scrollPosition())));
++        updateViewport(fromVirtual(r.translated(-scrollPosition())));
+ 
+     updateHightlightedLink();
+ }
+@@ -655,7 +731,7 @@
+     htmlPos(event->pos(), &viewportPos, &pos);
+     const QVector<QRect> areas = d->documentContainer.mousePressEvent(pos, viewportPos, event->button());
+     for (const QRect &r : areas)
+-        viewport()->update(fromVirtual(r.translated(-scrollPosition())));
++        updateViewport(fromVirtual(r.translated(-scrollPosition())));
+ }
+ 
+ void QLiteHtmlWidget::mouseReleaseEvent(QMouseEvent *event)
+@@ -665,7 +741,7 @@
+     htmlPos(event->pos(), &viewportPos, &pos);
+     const QVector<QRect> areas = d->documentContainer.mouseReleaseEvent(pos, viewportPos, event->button());
+     for (const QRect &r : areas)
+-        viewport()->update(fromVirtual(r.translated(-scrollPosition())));
++        updateViewport(fromVirtual(r.translated(-scrollPosition())));
+ }
+ 
+ void QLiteHtmlWidget::mouseDoubleClickEvent(QMouseEvent *event)
+@@ -675,7 +751,7 @@
+     htmlPos(event->pos(), &viewportPos, &pos);
+     const QVector<QRect> areas = d->documentContainer.mouseDoubleClickEvent(pos, viewportPos, event->button());
+     for (const QRect &r : areas) {
+-        viewport()->update(fromVirtual(r.translated(-scrollPosition())));
++        updateViewport(fromVirtual(r.translated(-scrollPosition())));
+     }
+ }
+ 
+@@ -702,7 +778,7 @@
+     Q_UNUSED(event)
+     const QVector<QRect> areas = d->documentContainer.leaveEvent();
+     for (const QRect &r : areas)
+-        viewport()->update(fromVirtual(r.translated(-scrollPosition())));
++        updateViewport(fromVirtual(r.translated(-scrollPosition())));
+     setHightlightedLink(QUrl());
+ }
+ 
+@@ -785,7 +861,7 @@
+     verticalScrollBar()->setPageStep(vViewportSize.height());
+     verticalScrollBar()
+         ->setRange(0, std::max(0, d->documentContainer.documentHeight() - vViewportSize.height()));
+-    viewport()->update();
++    updateViewport();
+ }
+ 
+ QPoint QLiteHtmlWidget::scrollPosition() const

@@ -563,6 +563,10 @@ It is shown read-only, so that saving cannot put those marks into it for good. S
         <source>More</source>
         <translation>Більше</translation>
     </message>
+    <message>
+        <source>Copy</source>
+        <translation>Копіювати</translation>
+    </message>
 </context>
 <context>
     <name>MarkdownRenderer</name>
@@ -621,6 +625,14 @@ It is shown read-only, so that saving cannot put those marks into it for good. S
         <translation>Мова зміниться після перезапуску.</translation>
     </message>
     <message>
+        <source>Draw with OpenGL</source>
+        <translation>Малювати через OpenGL</translation>
+    </message>
+    <message>
+        <source>The document and the source drawn by the graphics card: smoother scrolling on a slow processor, but its driver takes about 100 MB more memory. Changes after a restart.</source>
+        <translation>Документ і джерело малює відеокарта: плавніше прокручування на повільному процесорі, але її драйвер займає приблизно на 100 МБ більше пам’яті. Змінюється після перезапуску.</translation>
+    </message>
+    <message>
         <source>PDF export</source>
         <translation>Експорт у PDF</translation>
     </message>
@@ -643,6 +655,14 @@ It is shown read-only, so that saving cannot put those marks into it for good. S
     <message>
         <source>The language changes the next time the program starts.</source>
         <translation>Мова зміниться під час наступного запуску програми.</translation>
+    </message>
+    <message>
+        <source>Drawing</source>
+        <translation>Малювання</translation>
+    </message>
+    <message>
+        <source>The document is drawn the new way the next time the program starts.</source>
+        <translation>Документ малюватиметься по-новому після наступного запуску програми.</translation>
     </message>
 </context>
 <context>

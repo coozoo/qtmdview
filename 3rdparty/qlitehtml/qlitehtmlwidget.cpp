@@ -427,7 +427,7 @@ QLiteHtmlWidget::QLiteHtmlWidget(QWidget *parent)
     });
     d->documentContainer.setClipboardCallback([this](bool yes) { emit copyAvailable(yes); });
     d->documentContainer.setRepaintCallback([this](const QRect &documentRect) {
-        viewport()->update(fromVirtual(documentRect.translated(-scrollPosition())));
+        updateViewport(fromVirtual(documentRect.translated(-scrollPosition())));
     });
 
     // TODO adapt mastercss to palette (default text & background color)
@@ -517,15 +517,14 @@ bool QLiteHtmlWidget::findText(const QString &text,
     QScrollBar *vBar = verticalScrollBar();
     const int top = newSelectionCombined.top();
     const int bottom = newSelectionCombined.bottom() - toVirtual(viewport()->size()).height();
-    if (success && top < vBar->value() && vBar->minimum() <= top) {
+    if (success && top < vBar->value() && vBar->minimum() <= top)
         vBar->setValue(top);
-    } else if (success && vBar->value() < bottom && bottom <= vBar->maximum()) {
+    else if (success && vBar->value() < bottom && bottom <= vBar->maximum())
         vBar->setValue(bottom);
-    } else {
-        viewport()->update(fromVirtual(newSelectionCombined.translated(-scrollPosition())));
-        for (const QRect &r : std::as_const(oldSelection))
-            viewport()->update(fromVirtual(r.translated(-scrollPosition())));
-    }
+    // qtmdview: drawn again either way: scrolled, only what came into sight was
+    updateViewport(fromVirtual(newSelectionCombined.translated(-scrollPosition())));
+    for (const QRect &r : std::as_const(oldSelection))
+        updateViewport(fromVirtual(r.translated(-scrollPosition())));
     return success;
 }
 
@@ -577,7 +576,7 @@ bool QLiteHtmlWidget::scrollBoxAt(const QPoint &pos, int dx)
     htmlPos(pos, &viewportPos, &documentPos);
     if (!d->documentContainer.scrollBoxAt(documentPos, viewportPos, dx))
         return false;
-    viewport()->update();
+    updateViewport();
     return true;
 }
 
@@ -603,7 +602,7 @@ bool QLiteHtmlWidget::dragScrollbar(int index, int dx)
 {
     if (!d->documentContainer.dragScrollbar(index, dx / d->zoomFactor))
         return false;
-    viewport()->update();
+    updateViewport();
     return true;
 }
 
@@ -670,6 +669,41 @@ void QLiteHtmlWidget::paintEvent(QPaintEvent *event)
     d->documentContainer.draw(&p, toVirtual(event->rect()));
 }
 
+void QLiteHtmlWidget::scrollContentsBy(int dx, int dy)
+{
+    // the scroll bars count the page's own pixels, before the zoom
+    if (d->zoomFactor == 1)
+        viewport()->scroll(dx, dy);
+    else
+        viewport()->update();
+}
+
+void QLiteHtmlWidget::updateViewport(const QRect &rect)
+{
+    if (rect.isNull())
+        viewport()->update();
+    else
+        viewport()->update(rect);
+}
+
+void QLiteHtmlWidget::drawPage(QPainter *painter, int top, int height)
+{
+    if (!d->documentContainer.hasDocument())
+        return;
+    const qreal zoom = d->zoomFactor;
+    d->documentContainer.setScrollPosition({horizontalScrollBar()->value(), 0});
+    painter->save();
+    painter->translate(0, -top);
+    painter->scale(zoom, zoom);
+    painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
+    painter->setRenderHint(QPainter::Antialiasing, true);
+    const int virtualTop = int(top / zoom);
+    d->documentContainer.draw(painter, QRect(0, virtualTop, int(viewport()->width() / zoom) + 1,
+                                             int((top + height) / zoom) + 2 - virtualTop));
+    painter->restore();
+    d->documentContainer.setScrollPosition(scrollPosition());
+}
+
 void QLiteHtmlWidget::resizeEvent(QResizeEvent *event)
 {
     withFixedTextPosition([this, event] {
@@ -685,7 +719,7 @@ void QLiteHtmlWidget::mouseMoveEvent(QMouseEvent *event)
     htmlPos(event->pos(), &viewportPos, &pos);
     const QVector<QRect> areas = d->documentContainer.mouseMoveEvent(pos, viewportPos);
     for (const QRect &r : areas)
-        viewport()->update(fromVirtual(r.translated(-scrollPosition())));
+        updateViewport(fromVirtual(r.translated(-scrollPosition())));
 
     updateHightlightedLink();
 }
@@ -697,7 +731,7 @@ void QLiteHtmlWidget::mousePressEvent(QMouseEvent *event)
     htmlPos(event->pos(), &viewportPos, &pos);
     const QVector<QRect> areas = d->documentContainer.mousePressEvent(pos, viewportPos, event->button());
     for (const QRect &r : areas)
-        viewport()->update(fromVirtual(r.translated(-scrollPosition())));
+        updateViewport(fromVirtual(r.translated(-scrollPosition())));
 }
 
 void QLiteHtmlWidget::mouseReleaseEvent(QMouseEvent *event)
@@ -707,7 +741,7 @@ void QLiteHtmlWidget::mouseReleaseEvent(QMouseEvent *event)
     htmlPos(event->pos(), &viewportPos, &pos);
     const QVector<QRect> areas = d->documentContainer.mouseReleaseEvent(pos, viewportPos, event->button());
     for (const QRect &r : areas)
-        viewport()->update(fromVirtual(r.translated(-scrollPosition())));
+        updateViewport(fromVirtual(r.translated(-scrollPosition())));
 }
 
 void QLiteHtmlWidget::mouseDoubleClickEvent(QMouseEvent *event)
@@ -717,7 +751,7 @@ void QLiteHtmlWidget::mouseDoubleClickEvent(QMouseEvent *event)
     htmlPos(event->pos(), &viewportPos, &pos);
     const QVector<QRect> areas = d->documentContainer.mouseDoubleClickEvent(pos, viewportPos, event->button());
     for (const QRect &r : areas) {
-        viewport()->update(fromVirtual(r.translated(-scrollPosition())));
+        updateViewport(fromVirtual(r.translated(-scrollPosition())));
     }
 }
 
@@ -744,7 +778,7 @@ void QLiteHtmlWidget::leaveEvent(QEvent *event)
     Q_UNUSED(event)
     const QVector<QRect> areas = d->documentContainer.leaveEvent();
     for (const QRect &r : areas)
-        viewport()->update(fromVirtual(r.translated(-scrollPosition())));
+        updateViewport(fromVirtual(r.translated(-scrollPosition())));
     setHightlightedLink(QUrl());
 }
 
@@ -827,7 +861,7 @@ void QLiteHtmlWidget::render()
     verticalScrollBar()->setPageStep(vViewportSize.height());
     verticalScrollBar()
         ->setRange(0, std::max(0, d->documentContainer.documentHeight() - vViewportSize.height()));
-    viewport()->update();
+    updateViewport();
 }
 
 QPoint QLiteHtmlWidget::scrollPosition() const
