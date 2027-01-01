@@ -76,7 +76,7 @@ SourceEditor::SourceEditor(QWidget *parent)
     } else {
         m_lineNumberArea = new LineNumberArea(this);
     }
-    updateSelectionColors();
+    Appearance::useReadableSelection(this);
     // Scrolled, the cursor and the selection's ends are elsewhere on the screen: QPlainTextEdit
     // says so to the input method only when they move in the text, and Android's selection
     // handles stayed where they had been, over whatever is there now
@@ -235,23 +235,12 @@ QVariant SourceEditor::inputMethodQuery(Qt::InputMethodQuery query, QVariant arg
 
 void SourceEditor::updateInputMethodPlaces()
 {
+    // for Android's handles; a desktop's input method would be asked over D-Bus at each step
+#ifdef Q_OS_ANDROID
     if (hasFocus())
         QGuiApplication::inputMethod()->update(Qt::ImCursorRectangle | Qt::ImAnchorRectangle
                                                | Qt::ImInputItemClipRectangle);
-}
-
-void SourceEditor::updateSelectionColors()
-{
-    // from the program's palette: this one's highlight is the mixed one already
-    const QPalette colors = QApplication::palette(this);
-    const QColor fill = Appearance::readableHighlight(colors);
-    const QColor text = colors.color(QPalette::Text);
-    QPalette own = palette();
-    if (own.color(QPalette::Highlight) == fill && own.color(QPalette::HighlightedText) == text)
-        return;  // (and no palette change of its own again)
-    own.setColor(QPalette::Highlight, fill);
-    own.setColor(QPalette::HighlightedText, text);
-    setPalette(own);
+#endif
 }
 
 void SourceEditor::setScrollIndicator()
@@ -321,7 +310,7 @@ void SourceEditor::changeEvent(QEvent *event)
         setTabStopDistance(tabSpaces * fontMetrics().horizontalAdvance(u' '));
     }
     else if (event->type() == QEvent::PaletteChange) {
-        updateSelectionColors();
+        Appearance::useReadableSelection(this);
         m_lineNumberArea->update();
     }
 }

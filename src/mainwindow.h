@@ -87,6 +87,10 @@ private:
     bool phoneWide() const { return width() > height(); }
     // the big Open button, on the empty page while no file is open
     void updateOpenButton();
+    // the empty page's Open and files: placed in the middle, at the page's size; the files listed
+    // anew (while it is shown)
+    void placeStartPage();
+    void refreshStartPage();
     void fillRecentStart();
     bool contentsShown() const;
     void loadSettings();

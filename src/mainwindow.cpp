@@ -77,6 +77,7 @@ const int recentShown = 6;  // files opened lately, under it
 const int startPageWidth = 520;  // at most
 const int startPageMargin = 16;  // from the page's sides
 const int startPageSpacing = 16;  // between Open and the files
+const int phoneSplitterHandle = 14;  // the line between the source and the document, on a phone
 const char dailyCheckKey[] = "update/daily";
 const char lastCheckKey[] = "update/lastCheck";
 const char skippedReleaseKey[] = "update/skipped";
@@ -414,12 +415,15 @@ MainWindow::MainWindow(QWidget *parent)
     m_recentList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_recentList->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     m_recentList->setTextElideMode(Qt::ElideMiddle);
+    // each file apart from the next, not one block of text
+    m_recentList->setStyleSheet(QStringLiteral("QListWidget::item { padding: 6px 2px; border-bottom: 1px solid palette(mid); }"));
     connect(m_recentList, &QListWidget::itemClicked, this, [this](QListWidgetItem *item) {
         const QString path = item->data(Qt::UserRole).toString();
         // one that is gone leaves the list, once told
         if (maybeSave() && !openFile(path)) {
             removeRecentFile(path);
-            updateOpenButton();
+            // made again after this click is done with: its item is deleted then
+            QMetaObject::invokeMethod(this, &MainWindow::refreshStartPage, Qt::QueuedConnection);
         }
     });
     auto *startLayout = new QVBoxLayout(m_startPage);
@@ -548,28 +552,33 @@ void MainWindow::createActions()
     view->addAction(m_contentsAction);
     view->addSeparator();
     // the source's text or the contents' where they have the focus, else the document's
-    const auto zoom = [this](int steps) {
+    enum class ZoomTarget { Document, Source, Contents };
+    const auto zoomTarget = [this] {
         QWidget *focus = QApplication::focusWidget();
         if (focus && (focus == m_editor || m_editor->isAncestorOf(focus)))
-            m_editor->zoomBy(std::pow(TextZoom::step, steps));
-        else if (focus && (focus == m_contents || m_contents->isAncestorOf(focus)))
-            m_contents->zoomBy(std::pow(TextZoom::step, steps));
-        else
-            m_view->zoomBy(steps);
+            return ZoomTarget::Source;
+        if (focus && (focus == m_contents || m_contents->isAncestorOf(focus)))
+            return ZoomTarget::Contents;
+        return ZoomTarget::Document;
+    };
+    const auto zoom = [this, zoomTarget](int steps) {
+        switch (zoomTarget()) {
+        case ZoomTarget::Source: m_editor->zoomBy(std::pow(TextZoom::step, steps)); break;
+        case ZoomTarget::Contents: m_contents->zoomBy(std::pow(TextZoom::step, steps)); break;
+        case ZoomTarget::Document: m_view->zoomBy(steps); break;
+        }
     };
     menuAction(view, QIcon::fromTheme(QStringLiteral("zoom-in")), tr("Zoom &In"), QKeySequence::ZoomIn, this,
                [zoom] { zoom(1); });
     menuAction(view, QIcon::fromTheme(QStringLiteral("zoom-out")), tr("Zoom &Out"), QKeySequence::ZoomOut, this,
                [zoom] { zoom(-1); });
     menuAction(view, QIcon::fromTheme(QStringLiteral("zoom-original")), tr("&Actual Size"),
-               QKeySequence(Qt::CTRL | Qt::Key_0), this, [this] {
-                   QWidget *focus = QApplication::focusWidget();
-                   if (focus && (focus == m_editor || m_editor->isAncestorOf(focus)))
-                       m_editor->resetZoom();
-                   else if (focus && (focus == m_contents || m_contents->isAncestorOf(focus)))
-                       m_contents->resetZoom();
-                   else
-                       m_view->setZoom(1.0);
+               QKeySequence(Qt::CTRL | Qt::Key_0), this, [this, zoomTarget] {
+                   switch (zoomTarget()) {
+                   case ZoomTarget::Source: m_editor->resetZoom(); break;
+                   case ZoomTarget::Contents: m_contents->resetZoom(); break;
+                   case ZoomTarget::Document: m_view->setZoom(1.0); break;
+                   }
                });
     view->addSeparator();
     m_lineNumbersAction = view->addAction(tr("Line &Numbers"));
@@ -710,8 +719,11 @@ void MainWindow::loadSettings()
     // the two drawn at their new sizes once it is let go: resized with each step of a finger, both
     // were laid out again and kept in step each time, and the line moved in jerks. (After the
     // state above, which has its own say in this.)
-    if (m_phone)
+    if (m_phone) {
         m_splitter->setOpaqueResize(false);
+        // and wide enough for a fingertip to take (the state has its say in this too)
+        m_splitter->setHandleWidth(phoneSplitterHandle);
+    }
     if (settings.value(QStringLiteral("view/editMode")).toString() == QStringLiteral("source"))
         m_editMode = Mode::Source;
 
@@ -758,8 +770,17 @@ void MainWindow::saveSettings() const
     settings.setValue(QStringLiteral("view/limitWidth"), m_limitWidthAction->isChecked());
     settings.setValue(QStringLiteral("view/lineNumbers"), m_lineNumbersAction->isChecked());
     settings.setValue(QStringLiteral("view/zoom"), m_view->zoomFactor());
-    settings.setValue(QStringLiteral("view/sourceTextSize"), m_editor->font().pointSizeF());
-    settings.setValue(QStringLiteral("view/contentsTextSize"), m_contents->font().pointSizeF());
+    // only a size made larger or smaller: else the system's is kept following
+    const auto saveSize = [&settings](const QString &key, double size, double usual) {
+        if (qFuzzyCompare(size, usual))
+            settings.remove(key);
+        else
+            settings.setValue(key, size);
+    };
+    saveSize(QStringLiteral("view/sourceTextSize"), m_editor->font().pointSizeF(),
+             QFontDatabase::systemFont(QFontDatabase::FixedFont).pointSizeF());
+    saveSize(QStringLiteral("view/contentsTextSize"), m_contents->font().pointSizeF(),
+             QApplication::font(m_contents).pointSizeF());
     settings.setValue(QStringLiteral("render/rawHtml"), int(m_view->renderOptions().rawHtml));
 }
 
@@ -913,15 +934,35 @@ void MainWindow::updateOpenButton()
     if (!m_startPage)
         return;
     const bool empty = m_path.isEmpty() && m_editor->document()->isEmpty();
+    // the files listed as it comes up (each looked for on the disk), not with each resize
+    if (empty && m_startPage->isHidden())
+        fillRecentStart();
     m_startPage->setVisible(empty);
-    if (!empty)
+    placeStartPage();
+}
+
+void MainWindow::placeStartPage()
+{
+    if (!m_startPage || m_startPage->isHidden())
         return;
-    fillRecentStart();
     const QRect area = m_view->rect();
-    m_startPage->setFixedWidth((std::min)(startPageWidth, area.width() - 2 * startPageMargin));
+    m_startPage->setFixedWidth(std::clamp(area.width() - 2 * startPageMargin, 0, startPageWidth));
+    if (m_recentList->count() > 0) {
+        // all of them, as long as they take less than half the page
+        const int rows = m_recentList->sizeHintForRow(0) * m_recentList->count() + 2 * m_recentList->frameWidth();
+        m_recentList->setFixedHeight((std::min)(rows, area.height() / 2));
+    }
     m_startPage->adjustSize();
     m_startPage->move(area.center() - m_startPage->rect().center());
     m_startPage->raise();
+}
+
+void MainWindow::refreshStartPage()
+{
+    if (!m_startPage || m_startPage->isHidden())
+        return;
+    fillRecentStart();
+    placeStartPage();
 }
 
 void MainWindow::fillRecentStart()
@@ -944,11 +985,6 @@ void MainWindow::fillRecentStart()
     const int count = m_recentList->count();
     m_recentTitle->setVisible(count > 0);
     m_recentList->setVisible(count > 0);
-    if (count > 0) {
-        // all of them, as long as they take less than half the page
-        const int rows = m_recentList->sizeHintForRow(0) * count + 2 * m_recentList->frameWidth();
-        m_recentList->setFixedHeight((std::min)(rows, m_view->height() / 2));
-    }
 }
 
 void MainWindow::setMode(Mode mode)
@@ -1579,7 +1615,7 @@ void MainWindow::fillRecentMenu()
     m_recentMenu->addSeparator();
     m_recentMenu->addAction(tr("&Clear List"), this, [this] {
         QSettings().remove(QStringLiteral("recentFiles"));
-        updateOpenButton();
+        refreshStartPage();
     });
 }
 
@@ -1809,7 +1845,7 @@ void MainWindow::setupPhoneLayout()
         }
     };
     keepShortcuts(menuBar()->actions());
-    qApp->installEventFilter(this);  // Android's Back in a dialog (eventFilter)
+    qApp->installEventFilter(new BackClosesDialogs(this));
     m_editMode = Mode::Source;  // the source alone, as the swipe brings it; Split is a tap away
     // a finger scrolls the page itself; a scroll bar beside it costs each step
     m_view->setScrollIndicator();
@@ -1830,7 +1866,7 @@ void MainWindow::setupPhoneLayout()
     m_contents->setStyleSheet(QStringLiteral("QTreeView::item { padding: 8px 0; }"));  // a finger's size
     QScroller::grabGesture(m_contents->viewport(), QScroller::LeftMouseButtonGesture);
     // the files opened lately, on the empty page, the same
-    m_recentList->setStyleSheet(QStringLiteral("QListWidget::item { padding: 8px 0; }"));
+    m_recentList->setStyleSheet(QStringLiteral("QListWidget::item { padding: 10px 2px; border-bottom: 1px solid palette(mid); }"));
     QScroller::grabGesture(m_recentList->viewport(), QScroller::LeftMouseButtonGesture);
     connect(m_contents, &ContentsView::headingActivated, m_contentsPanel, &ContentsPanel::close);
     auto *contentsAction = new QAction(tr("&Contents"), this);
@@ -1989,20 +2025,11 @@ void MainWindow::keyPressEvent(QKeyEvent *event)
 
 bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 {
-    // Android's Back closes a dialog, as Escape does (which is all a dialog knows)
-    if (m_phone && event->type() == QEvent::KeyPress && static_cast<QKeyEvent *>(event)->key() == Qt::Key_Back) {
-        auto *widget = qobject_cast<QWidget *>(watched);
-        auto *dialog = widget ? qobject_cast<QDialog *>(widget->window()) : nullptr;
-        if (dialog && dialog->isVisible()) {
-            dialog->reject();
-            return true;
-        }
-    }
     // a pull from the phone's bar into the page (down from the top, sideways from the side)
     // brings the contents down
     const QEvent::Type type = event->type();
     if (watched == m_view && type == QEvent::Resize)
-        updateOpenButton();
+        placeStartPage();
     if (watched == m_phoneBar && type == QEvent::ChildAdded) {  // a button made later pulls too
         if (auto *child = qobject_cast<QWidget *>(static_cast<QChildEvent *>(event)->child()))
             child->installEventFilter(this);

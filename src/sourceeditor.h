@@ -48,8 +48,6 @@ protected:
     void wheelEvent(QWheelEvent *event) override;
 
 private:
-    // the selection in a colour its text reads well over (Appearance::readableHighlight)
-    void updateSelectionColors();
     // the cursor's and the selection's places told to the input method again
     void updateInputMethodPlaces();
     // the whole viewport drawn, from its background up (an OpenGL viewport keeps nothing between
