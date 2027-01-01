@@ -77,6 +77,7 @@ const int recentShown = 6;  // files opened lately, under it
 const int startPageWidth = 520;  // at most
 const int startPageMargin = 16;  // from the page's sides
 const int startPageSpacing = 16;  // between Open and the files
+const int phoneSplitterHandle = 14;  // the line between the source and the document, on a phone
 const char dailyCheckKey[] = "update/daily";
 const char lastCheckKey[] = "update/lastCheck";
 const char skippedReleaseKey[] = "update/skipped";
@@ -718,8 +719,11 @@ void MainWindow::loadSettings()
     // the two drawn at their new sizes once it is let go: resized with each step of a finger, both
     // were laid out again and kept in step each time, and the line moved in jerks. (After the
     // state above, which has its own say in this.)
-    if (m_phone)
+    if (m_phone) {
         m_splitter->setOpaqueResize(false);
+        // and wide enough for a fingertip to take (the state has its say in this too)
+        m_splitter->setHandleWidth(phoneSplitterHandle);
+    }
     if (settings.value(QStringLiteral("view/editMode")).toString() == QStringLiteral("source"))
         m_editMode = Mode::Source;
 
