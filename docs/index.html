@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qt Markdown View</title>
+<meta name="description" content="A simple Markdown viewer with low memory use, and an editor when you need one: for Linux, Windows, macOS and Android.">
+<!-- GitHub Pages serves docs/ alone: the pictures come from the repository's images/, as the
+     metainfo file has them -->
+<link rel="icon" href="https://raw.githubusercontent.com/coozoo/qtmdview/main/images/qtmdview.png">
+<style>
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --text: #1c2026;
+  --muted: #5a6270;
+  --line: #dde1e7;
+  --accent: #1f6feb;
+  --accent-text: #ffffff;
+  --code: #eef1f5;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1216;
+    --surface: #181c22;
+    --text: #e6e9ee;
+    --muted: #9aa3b0;
+    --line: #2a3039;
+    --accent: #4a8df8;
+    --accent-text: #0b0e12;
+    --code: #222831;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 17px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+}
+main, footer { max-width: 1040px; margin: 0 auto; padding: 0 16px; }
+a { color: var(--accent); }
+
+header { text-align: center; padding: 56px 0 24px; }
+header img { width: 96px; height: 96px; }
+h1 { font-size: 2.4rem; margin: 12px 0 4px; letter-spacing: -0.02em; }
+.tagline { font-size: 1.2rem; color: var(--muted); margin: 0 auto; max-width: 620px; }
+
+.download { text-align: center; margin: 28px 0 8px; }
+.suggested {
+  display: inline-block;
+  padding: 14px 28px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 1.15rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.suggested small { display: block; font-weight: 400; font-size: 0.85rem; opacity: 0.85; }
+.version { color: var(--muted); font-size: 0.9rem; margin: 10px 0 0; }
+.others {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.others a {
+  display: block;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+  font-size: 0.95rem;
+}
+.others a:hover, .others a:focus-visible { border-color: var(--accent); }
+
+figure { margin: 40px 0; }
+figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.12);
+}
+figcaption { text-align: center; color: var(--muted); font-size: 0.9rem; margin-top: 10px; }
+
+h2 { font-size: 1.5rem; margin: 48px 0 16px; }
+.features {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+  padding: 0;
+  list-style: none;
+}
+.features li {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 16px 18px;
+}
+.features b { display: block; margin-bottom: 4px; }
+.features span { color: var(--muted); font-size: 0.95rem; }
+
+pre {
+  background: var(--code);
+  border-radius: 8px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  font-size: 0.9rem;
+}
+.repos { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.repos h3 { margin: 0 0 4px; font-size: 1.05rem; }
+.repos > div { scroll-margin-top: 24px; border-radius: 10px; }
+/* the one the button or a link jumped to */
+.repos > div:target { outline: 2px solid var(--accent); outline-offset: 6px; }
+
+.ukraine {
+  margin: 48px 0 0;
+  padding: 18px 20px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.ukraine h2 { margin: 0 0 6px; font-size: 1.2rem; }
+.ukraine p { margin: 0; }
+
+footer { color: var(--muted); font-size: 0.9rem; text-align: center; padding: 40px 16px 48px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="https://raw.githubusercontent.com/coozoo/qtmdview/main/images/qtmdview.png" alt="">
+    <h1>Qt Markdown View</h1>
+    <p class="tagline">A simple Markdown viewer with low memory use, and an editor when you need one.</p>
+  </header>
+
+  <section class="download" aria-label="Download">
+    <!-- the button and the list are filled for the visitor's system and the newest release by the
+         script below; without it they lead to the releases page -->
+    <a class="suggested" id="suggested" href="https://github.com/coozoo/qtmdview/releases/latest">
+      <span id="suggested-label">Download</span><small id="suggested-note">from the releases page</small>
+    </a>
+    <p class="version" id="version">Free and open source, GPL 3</p>
+    <ul class="others" id="others">
+      <li><a data-os="linux" href="https://github.com/coozoo/qtmdview/releases/latest/download/Qt_Markdown_View-x86_64.AppImage">Linux AppImage</a></li>
+      <li><a data-os="fedora" href="#fedora">Fedora</a></li>
+      <li><a data-os="ubuntu" href="#ubuntu">Ubuntu</a></li>
+      <li><a data-asset="_amd64.deb" href="https://github.com/coozoo/qtmdview/releases/latest">Linux .deb</a></li>
+      <li><a data-os="windows" data-asset="_WIN64_setup.exe" href="https://github.com/coozoo/qtmdview/releases/latest">Windows installer</a></li>
+      <li><a data-asset="_WIN64.zip" href="https://github.com/coozoo/qtmdview/releases/latest">Windows zip</a></li>
+      <li><a data-os="mac" data-asset=".dmg" href="https://github.com/coozoo/qtmdview/releases/latest">macOS</a></li>
+      <li><a data-os="android" data-asset=".apk" href="https://github.com/coozoo/qtmdview/releases/latest">Android APK</a></li>
+      <li><a href="https://github.com/coozoo/qtmdview/releases">All releases</a></li>
+    </ul>
+  </section>
+
+  <figure>
+    <img src="https://raw.githubusercontent.com/coozoo/qtmdview/main/images/screenshot.png"
+         width="1920" height="1048" alt="Qt Markdown View in Split: the contents, the source and the document beside it">
+    <figcaption>Split view: the contents, the source and the document, scrolling together</figcaption>
+  </figure>
+
+  <h2>What it does</h2>
+  <ul class="features">
+    <li><b>Read first, edit when asked</b><span>Rendered, Split and Source views. The source and
+      the document scroll together, line by line.</span></li>
+    <li><b>GitHub's Markdown</b><span>Tables, task lists, footnotes, <code>&gt; [!NOTE]</code>
+      admonitions, heading links and code blocks with a Copy link.</span></li>
+    <li><b>Contents beside the document</b><span>A table of contents to jump through long files,
+      and find in the document or in the source.</span></li>
+    <li><b>Export to HTML and PDF</b><span>PDFs with the pictures, bookmarks for the headings and
+      page numbers, also from the command line.</span></li>
+    <li><b>Safe with files from anywhere</b><span>No scripts, no frames, no pictures from the
+      network; links to anything but the web ask first.</span></li>
+    <li><b>Small and fast</b><span>No web browser inside: a few megabytes, on the desktop and on
+      Android phones, with pinch zoom and a dark theme.</span></li>
+  </ul>
+
+  <h2>From your system's packages</h2>
+  <div class="repos">
+    <div id="fedora">
+      <h3>Fedora (<a href="https://copr.fedorainfracloud.org/coprs/yura/qtmdview/">Copr</a>)</h3>
+      <pre><code>sudo dnf copr enable yura/qtmdview
+sudo dnf install qtmdview</code></pre>
+    </div>
+    <div id="ubuntu">
+      <h3>Ubuntu (<a href="https://launchpad.net/~coozoo/+archive/ubuntu/qtmdview">PPA</a>)</h3>
+      <pre><code>sudo add-apt-repository ppa:coozoo/qtmdview
+sudo apt install qtmdview</code></pre>
+    </div>
+  </div>
+  <p>On macOS the downloaded app has to be allowed to run first, see the
+    <a href="https://github.com/coozoo/qtmdview#installation">installation notes</a>.</p>
+
+  <section class="ukraine">
+    <h2>🇺🇦 Support Ukraine</h2>
+    <p>If this program is useful to you, please consider helping Ukraine's defenders through
+      <a href="https://github.com/coozoo/qtmdview#support-ukraine">Come Back Alive</a>.</p>
+  </section>
+</main>
+
+<footer>
+  <a href="https://github.com/coozoo/qtmdview">Source code on GitHub</a> ·
+  <a href="https://github.com/coozoo/qtmdview/issues">Report a problem</a> ·
+  GPL 3
+</footer>
+
+<script>
+(() => {
+  const ua = navigator.userAgent;
+  const platform = ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '') + ' ' + ua;
+  // Android says Linux too, and an iPad says it is a Mac: the order matters
+  const os = /Android/i.test(ua) ? 'android'
+    : /iPhone|iPad|iPod/i.test(ua) || (/Mac/i.test(platform) && navigator.maxTouchPoints > 1) ? 'ios'
+    : /Win/i.test(platform) ? 'windows'
+    : /Mac/i.test(platform) ? 'mac'
+    : /Linux|X11|CrOS/i.test(platform) ? 'linux'
+    : '';
+  // a distribution only some browsers name (Firefox as Fedora and Ubuntu build it): there the
+  // system's packages come before the AppImage. Mint takes Ubuntu's PPA.
+  const distro = os !== 'linux' ? '' : /Fedora/i.test(ua) ? 'fedora' : /Ubuntu|Mint/i.test(ua) ? 'ubuntu' : '';
+  const names = { fedora: 'on Fedora, from Copr', ubuntu: 'on Ubuntu, from the PPA',
+    linux: 'for Linux (AppImage)', windows: 'for Windows', mac: 'for macOS', android: 'for Android' };
+
+  const suggested = document.getElementById('suggested');
+  const note = document.getElementById('suggested-note');
+  const links = [...document.querySelectorAll('#others a')];
+
+  const suggest = () => {
+    const link = links.find(a => a.dataset.os === (distro || os));
+    if (!link) {
+      if (os === 'ios') note.textContent = 'there is no iPhone version: pick one below';
+      return;
+    }
+    suggested.href = link.href;
+    note.textContent = names[distro || os];
+    if (distro) document.getElementById('suggested-label').textContent = 'Install';
+    link.parentElement.hidden = true;  // it is the big button
+  };
+
+  // the file names carry the version and the build time: the newest release says what they are
+  fetch('https://api.github.com/repos/coozoo/qtmdview/releases/latest')
+    .then(r => r.ok ? r.json() : Promise.reject(r.status))
+    .then(release => {
+      for (const a of links) {
+        const ending = a.dataset.asset;
+        const asset = ending && release.assets.find(x => x.name.endsWith(ending));
+        if (asset) a.href = asset.browser_download_url;
+      }
+      const version = String(release.tag_name || '').split('-')[0];
+      if (version) document.getElementById('version').textContent = `Version ${version} · free and open source, GPL 3`;
+    })
+    .catch(() => {})
+    .finally(suggest);
+})();
+</script>
+</body>
+</html>
