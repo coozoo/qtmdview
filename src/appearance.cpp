@@ -215,13 +215,20 @@ void Appearance::apply()
     static const QString platformStyle = QApplication::style()->objectName();
 
     const QString wanted = style();
-    const QString chosen = QStyleFactory::keys().contains(wanted, Qt::CaseInsensitive) ? wanted : platformStyle;
+    const Colors scheme = colors();
+    QString chosen = QStyleFactory::keys().contains(wanted, Qt::CaseInsensitive) ? wanted : platformStyle;
+    // Our light or dark colours need a style that draws with them. Windows' and macOS's own draw
+    // their buttons and menus as the system does, whatever the palette: our dark theme's light
+    // text on their light grey. The system's style, unless another was chosen, is Fusion then.
+    static const QStringList nativeStyles = {QStringLiteral("windowsvista"), QStringLiteral("windows11"),
+                                             QStringLiteral("macos")};
+    if (wanted.isEmpty() && scheme != Colors::System && nativeStyles.contains(chosen, Qt::CaseInsensitive))
+        chosen = QStringLiteral("Fusion");
 
     // Only a change is applied: setting the same palette again turns Qt 6.2's widgets light
     static bool applied = false;
     static QString appliedStyle;
     static Colors appliedColors = Colors::System;
-    const Colors scheme = colors();
     if (applied && chosen == appliedStyle && scheme == appliedColors)
         return;
     const bool first = !applied;
