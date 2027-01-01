@@ -1,6 +1,6 @@
 QT += testlib network
 QT -= gui
-CONFIG += c++17 console testcase
+CONFIG += c++20 console testcase
 
 # Qt's own headers trip this warning of GCC 16; nothing of ours to fix
 *-g++*: QMAKE_CXXFLAGS_WARN_ON += -Wno-sfinae-incomplete

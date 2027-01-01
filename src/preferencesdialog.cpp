@@ -2,6 +2,7 @@
 
 #include "appearance.h"
 #include "pdfexport.h"
+#include "phonedialog.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -14,7 +15,6 @@
 #include <QScroller>
 #include <QStyleFactory>
 #include <QVBoxLayout>
-#include <QWindow>
 
 namespace {
 
@@ -123,16 +123,9 @@ PreferencesDialog::PreferencesDialog(QWidget *parent)
 
 void PreferencesDialog::fitWindow(QWidget *window)
 {
-    // laid out at the screen's width: wider and then squeezed to it, the notes were cut off
     m_scroll->setMinimumSize(QSize());
     QScroller::grabGesture(m_scroll->viewport(), QScroller::LeftMouseButtonGesture);
-    resize(window->size());
-    setWindowState(windowState() | Qt::WindowMaximized);
-    if (QWindow *handle = window->windowHandle()) {
-        const auto follow = [this, window] { resize(window->size()); };
-        connect(handle, &QWindow::widthChanged, this, follow);
-        connect(handle, &QWindow::heightChanged, this, follow);
-    }
+    fitPhoneWindow(this, window);
 }
 
 void PreferencesDialog::accept()

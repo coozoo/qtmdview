@@ -3,22 +3,26 @@
 #include "appearance.h"
 #include "glsurface.h"
 #include "scrollindicator.h"
+#include "textzoom.h"
 
 #include <QAbstractTextDocumentLayout>
 #include <QApplication>
+#include <QFontDatabase>
 #include <QPaintEvent>
+#include <QInputMethod>
 #include <QPainter>
+#include <QScrollBar>
 #include <QTextBlock>
 
 #include <algorithm>
+#include <cmath>
 
 namespace {
 
 const int numberPaddingLeft = 6;
 const int numberPaddingRight = 8;
 const int minDigits = 2;
-const double minPointSize = 6;
-const double maxPointSize = 48;
+const int tabSpaces = 4;  // a tab's width
 
 class LineNumberArea : public QWidget
 {
@@ -73,6 +77,11 @@ SourceEditor::SourceEditor(QWidget *parent)
         m_lineNumberArea = new LineNumberArea(this);
     }
     updateSelectionColors();
+    // Scrolled, the cursor and the selection's ends are elsewhere on the screen: QPlainTextEdit
+    // says so to the input method only when they move in the text, and Android's selection
+    // handles stayed where they had been, over whatever is there now
+    for (QScrollBar *bar : {verticalScrollBar(), horizontalScrollBar()})
+        connect(bar, &QScrollBar::valueChanged, this, &SourceEditor::updateInputMethodPlaces);
     connect(this, &QPlainTextEdit::blockCountChanged, this, &SourceEditor::updateMargin);
     connect(this, &QPlainTextEdit::updateRequest, this, &SourceEditor::updateLineNumbers);
     // the cursor's line's number is drawn apart
@@ -153,12 +162,26 @@ void SourceEditor::paintLineNumbers(QPaintEvent *event)
 
 void SourceEditor::zoomBy(double factor)
 {
-    QFont larger = font();
-    const double size = larger.pointSizeF();
-    if (size <= 0)
-        return;  // set in pixels: left as it is
-    larger.setPointSizeF(std::clamp(size * factor, minPointSize, maxPointSize));
-    setFont(larger);
+    TextZoom::zoomBy(this, factor);
+}
+
+void SourceEditor::resetZoom()
+{
+    QFont font = this->font();
+    font.setPointSizeF(QFontDatabase::systemFont(QFontDatabase::FixedFont).pointSizeF());
+    setFont(font);
+}
+
+void SourceEditor::wheelEvent(QWheelEvent *event)
+{
+    // Ctrl with the wheel: larger or smaller, as the document
+    if (event->modifiers() & Qt::ControlModifier) {
+        if (const int steps = m_wheelSteps.add(event))
+            zoomBy(std::pow(TextZoom::step, steps));
+        event->accept();
+        return;
+    }
+    QPlainTextEdit::wheelEvent(event);
 }
 
 QVariant SourceEditor::inputMethodQuery(Qt::InputMethodQuery query) const
@@ -208,6 +231,13 @@ QVariant SourceEditor::inputMethodQuery(Qt::InputMethodQuery query, QVariant arg
     default:
         return v;
     }
+}
+
+void SourceEditor::updateInputMethodPlaces()
+{
+    if (hasFocus())
+        QGuiApplication::inputMethod()->update(Qt::ImCursorRectangle | Qt::ImAnchorRectangle
+                                               | Qt::ImInputItemClipRectangle);
 }
 
 void SourceEditor::updateSelectionColors()
@@ -273,6 +303,7 @@ void SourceEditor::setPixelShift(int pixels)
         static_cast<GlSurface *>(surface)->setShift(pixels);
         surface->update();
     }
+    updateInputMethodPlaces();
 }
 
 void SourceEditor::resizeEvent(QResizeEvent *event)
@@ -285,8 +316,10 @@ void SourceEditor::changeEvent(QEvent *event)
 {
     QPlainTextEdit::changeEvent(event);
     // a font of another width: the column too; other colours: the numbers' too
-    if (event->type() == QEvent::FontChange)
+    if (event->type() == QEvent::FontChange) {
         updateMargin();
+        setTabStopDistance(tabSpaces * fontMetrics().horizontalAdvance(u' '));
+    }
     else if (event->type() == QEvent::PaletteChange) {
         updateSelectionColors();
         m_lineNumberArea->update();

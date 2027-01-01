@@ -4,6 +4,7 @@
 #include <QHeaderView>
 
 #include <algorithm>
+#include <cmath>
 
 ContentsView::ContentsView(QWidget *parent)
     : QTreeWidget(parent)
@@ -16,6 +17,30 @@ ContentsView::ContentsView(QWidget *parent)
     setTextElideMode(Qt::ElideRight);
     connect(this, &QTreeWidget::itemClicked, this, &ContentsView::activate);
     connect(this, &QTreeWidget::itemActivated, this, &ContentsView::activate);  // Enter too
+}
+
+void ContentsView::zoomBy(double factor)
+{
+    TextZoom::zoomBy(this, factor);
+}
+
+void ContentsView::resetZoom()
+{
+    QFont font = this->font();
+    font.setPointSizeF(QApplication::font(this).pointSizeF());
+    setFont(font);
+}
+
+void ContentsView::wheelEvent(QWheelEvent *event)
+{
+    // Ctrl with the wheel: larger or smaller, as the document
+    if (event->modifiers() & Qt::ControlModifier) {
+        if (const int steps = m_wheelSteps.add(event))
+            zoomBy(std::pow(TextZoom::step, steps));
+        event->accept();
+        return;
+    }
+    QTreeWidget::wheelEvent(event);
 }
 
 void ContentsView::activate(QTreeWidgetItem *item)

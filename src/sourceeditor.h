@@ -1,5 +1,7 @@
 #pragma once
 
+#include "textzoom.h"
+
 #include <QPlainTextEdit>
 
 class ScrollIndicator;
@@ -23,8 +25,10 @@ public:
     // where OpenGL draws the text
     void setScrollIndicator();
 
-    // the text larger by `factor` (its font's size), within a readable range
+    // the text larger by `factor` (its font's size), within a readable range; back to the
+    // system's size
     void zoomBy(double factor);
+    void resetZoom();
 
     // The text and its line numbers drawn this many pixels higher, less than a line: the editor
     // scrolls by lines, a finger by pixels. Only where OpenGL draws them; 0 when it stops.
@@ -41,10 +45,13 @@ protected:
     void resizeEvent(QResizeEvent *event) override;
     void changeEvent(QEvent *event) override;
     bool viewportEvent(QEvent *event) override;
+    void wheelEvent(QWheelEvent *event) override;
 
 private:
     // the selection in a colour its text reads well over (Appearance::readableHighlight)
     void updateSelectionColors();
+    // the cursor's and the selection's places told to the input method again
+    void updateInputMethodPlaces();
     // the whole viewport drawn, from its background up (an OpenGL viewport keeps nothing between
     // two drawings)
     void paintWhole();
@@ -57,6 +64,7 @@ private:
     bool m_gl = false;
     ScrollIndicator *m_indicator = nullptr;
     int m_shift = 0;
+    TextZoom::WheelSteps m_wheelSteps;
     bool m_lineNumbers = true;
     int m_margin = -1;  // the column's width as laid out last
 };
