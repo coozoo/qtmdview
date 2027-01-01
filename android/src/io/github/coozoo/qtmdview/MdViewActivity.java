@@ -3,7 +3,6 @@ package io.github.coozoo.qtmdview;
 import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
-import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 
@@ -14,9 +13,9 @@ import org.qtproject.qt.android.bindings.QtActivity;
 // program is told to read it (main.cpp). Coming back on screen is not enough: in split screen
 // the program never leaves it.
 //
-// The status bar is hidden, for the text (a swipe from the top shows it a while). Not by a
-// full-screen theme: a full-screen window is not made smaller for the keyboard, which then
-// covered the source being typed in.
+// The status bar is hidden from Android 11 on, for the text (a swipe from the top shows it a
+// while). Not by a full-screen theme: a full-screen window is not made smaller for the keyboard,
+// which then covered the source being typed in.
 public class MdViewActivity extends QtActivity
 {
     @Override
@@ -49,14 +48,13 @@ public class MdViewActivity extends QtActivity
 
     private void hideStatusBar()
     {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            WindowInsetsController controller = getWindow().getInsetsController();
-            if (controller != null) {
-                controller.hide(WindowInsets.Type.statusBars());
-                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-            }
-        } else {
-            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN);
+        // (Android 9 and 10 keep it: only a call deprecated since has it hidden there)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R)
+            return;
+        WindowInsetsController controller = getWindow().getInsetsController();
+        if (controller != null) {
+            controller.hide(WindowInsets.Type.statusBars());
+            controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
         }
     }
 
