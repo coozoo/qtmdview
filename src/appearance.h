@@ -1,6 +1,9 @@
 #pragma once
 
+#include <QColor>
 #include <QString>
+
+class QPalette;
 
 // The look chosen in Preferences: the widget style, light or dark colours, the language, how the
 // document is drawn.
@@ -26,6 +29,11 @@ bool openGL();
 bool openGLSetting();
 bool openGLForced();
 void setOpenGL(bool on);
+
+// A selection's colour that its text, left in the text's own colour, reads well over: the
+// highlight mixed into the background, as much of it as leaves the text 7:1 (WCAG's stricter
+// level). A light highlight under a dark theme's light text (Android's) could not be read.
+QColor readableHighlight(const QPalette &palette);
 
 // The style and colours, to the running program; again after they change
 void apply();

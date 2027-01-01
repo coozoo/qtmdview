@@ -1,9 +1,11 @@
 #include "sourceeditor.h"
 
+#include "appearance.h"
 #include "glsurface.h"
 #include "scrollindicator.h"
 
 #include <QAbstractTextDocumentLayout>
+#include <QApplication>
 #include <QPaintEvent>
 #include <QPainter>
 #include <QTextBlock>
@@ -70,6 +72,7 @@ SourceEditor::SourceEditor(QWidget *parent)
     } else {
         m_lineNumberArea = new LineNumberArea(this);
     }
+    updateSelectionColors();
     connect(this, &QPlainTextEdit::blockCountChanged, this, &SourceEditor::updateMargin);
     connect(this, &QPlainTextEdit::updateRequest, this, &SourceEditor::updateLineNumbers);
     // the cursor's line's number is drawn apart
@@ -207,6 +210,20 @@ QVariant SourceEditor::inputMethodQuery(Qt::InputMethodQuery query, QVariant arg
     }
 }
 
+void SourceEditor::updateSelectionColors()
+{
+    // from the program's palette: this one's highlight is the mixed one already
+    const QPalette colors = QApplication::palette(this);
+    const QColor fill = Appearance::readableHighlight(colors);
+    const QColor text = colors.color(QPalette::Text);
+    QPalette own = palette();
+    if (own.color(QPalette::Highlight) == fill && own.color(QPalette::HighlightedText) == text)
+        return;  // (and no palette change of its own again)
+    own.setColor(QPalette::Highlight, fill);
+    own.setColor(QPalette::HighlightedText, text);
+    setPalette(own);
+}
+
 void SourceEditor::setScrollIndicator()
 {
     if (m_gl && !m_indicator)
@@ -270,6 +287,8 @@ void SourceEditor::changeEvent(QEvent *event)
     // a font of another width: the column too; other colours: the numbers' too
     if (event->type() == QEvent::FontChange)
         updateMargin();
-    else if (event->type() == QEvent::PaletteChange)
+    else if (event->type() == QEvent::PaletteChange) {
+        updateSelectionColors();
         m_lineNumberArea->update();
+    }
 }

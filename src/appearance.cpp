@@ -9,6 +9,8 @@
 #include <QStyleFactory>
 #include <QTranslator>
 
+#include <algorithm>
+#include <cmath>
 #include <iterator>
 
 namespace {
@@ -130,6 +132,44 @@ bool Appearance::openGLForced()
 void Appearance::setOpenGL(bool on)
 {
     QSettings().setValue(openGLKey, on);
+}
+
+namespace {
+
+// WCAG's relative luminance of a colour, and the contrast of two
+double relativeLuminance(const QColor &color)
+{
+    const auto linear = [](double c) { return c <= 0.03928 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4); };
+    return 0.2126 * linear(color.redF()) + 0.7152 * linear(color.greenF()) + 0.0722 * linear(color.blueF());
+}
+
+double contrast(double a, double b)
+{
+    return ((std::max)(a, b) + 0.05) / ((std::min)(a, b) + 0.05);
+}
+
+} // namespace
+
+QColor Appearance::readableHighlight(const QPalette &palette)
+{
+    // the highlight's share in it, lowered in steps of 0.05 from 0.4 to 0.1 until the text reads
+    const int maxSteps = 8;
+    const int minSteps = 2;
+    const double step = 0.05;
+    const double wanted = 7;
+    const QColor base = palette.color(QPalette::Base);
+    const QColor highlight = palette.color(QPalette::Highlight);
+    const double text = relativeLuminance(palette.color(QPalette::Text));
+    QColor fill;
+    for (int steps = maxSteps; steps >= minSteps; --steps) {
+        const double share = steps * step;
+        fill = QColor::fromRgbF(base.redF() + (highlight.redF() - base.redF()) * share,
+                                base.greenF() + (highlight.greenF() - base.greenF()) * share,
+                                base.blueF() + (highlight.blueF() - base.blueF()) * share);
+        if (contrast(text, relativeLuminance(fill)) >= wanted)
+            break;
+    }
+    return fill;
 }
 
 void Appearance::apply()

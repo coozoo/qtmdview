@@ -43,6 +43,8 @@ protected:
     bool viewportEvent(QEvent *event) override;
 
 private:
+    // the selection in a colour its text reads well over (Appearance::readableHighlight)
+    void updateSelectionColors();
     // the whole viewport drawn, from its background up (an OpenGL viewport keeps nothing between
     // two drawings)
     void paintWhole();
