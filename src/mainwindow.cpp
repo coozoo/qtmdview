@@ -5,8 +5,10 @@
 #include "documentview.h"
 #include "markdownhighlighter.h"
 #include "pdfexport.h"
+#include "phonedialog.h"
 #include "preferencesdialog.h"
 #include "sourceeditor.h"
+#include "textzoom.h"
 #include "touchgestures.h"
 #include "updater.h"
 
@@ -29,6 +31,7 @@
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QListWidget>
 #include <QLineEdit>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -70,6 +73,10 @@ const int updateCheckDelayMs = 8000;  // after the start, the window first
 const int updateCheckHours = 20;      // once a day, give or take
 const QSize releaseNotesSize(560, 440);
 const double openButtonScale = 1.4;  // the empty page's Open button, larger than the others
+const int recentShown = 6;  // files opened lately, under it
+const int startPageWidth = 520;  // at most
+const int startPageMargin = 16;  // from the page's sides
+const int startPageSpacing = 16;  // between Open and the files
 const char dailyCheckKey[] = "update/daily";
 const char lastCheckKey[] = "update/lastCheck";
 const char skippedReleaseKey[] = "update/skipped";
@@ -194,8 +201,7 @@ MainWindow::MainWindow(QWidget *parent)
     setAcceptDrops(true);
 
     m_editor = new SourceEditor(this);
-    m_editor->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-    m_editor->setTabStopDistance(4 * m_editor->fontMetrics().horizontalAdvance(u' '));
+    m_editor->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));  // (its tabs follow it)
     m_editor->setAcceptDrops(false);  // files dropped open, rather than going in as text
     m_highlighter = new MarkdownHighlighter(m_editor->document());
 
@@ -389,15 +395,40 @@ MainWindow::MainWindow(QWidget *parent)
     createActions();
 
     // On the empty page, while no file is open: Open, big and in the middle, for whoever does not
-    // know where to look for it (on a phone above all)
-    m_openButton = new QPushButton(tr("Open a Markdown File..."), m_view);
+    // know where to look for it (on a phone above all), and under it the files opened lately (as
+    // trackrideviz has them)
+    m_startPage = new QWidget(m_view);
+    m_openButton = new QPushButton(tr("Open a Markdown File..."), m_startPage);
     m_openButton->setStyleSheet(QStringLiteral("QPushButton { padding: 14px 28px; }"));
     QFont openFont = m_openButton->font();
     openFont.setPointSizeF(openFont.pointSizeF() * openButtonScale);
     m_openButton->setFont(openFont);
     m_openButton->setCursor(Qt::PointingHandCursor);
-    m_openButton->hide();
     connect(m_openButton, &QPushButton::clicked, this, &MainWindow::open);
+    m_recentTitle = new QLabel(tr("Recent"), m_startPage);
+    QFont titleFont = m_recentTitle->font();
+    titleFont.setBold(true);
+    m_recentTitle->setFont(titleFont);
+    m_recentList = new QListWidget(m_startPage);
+    m_recentList->setFrameShape(QFrame::NoFrame);
+    m_recentList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_recentList->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    m_recentList->setTextElideMode(Qt::ElideMiddle);
+    connect(m_recentList, &QListWidget::itemClicked, this, [this](QListWidgetItem *item) {
+        const QString path = item->data(Qt::UserRole).toString();
+        // one that is gone leaves the list, once told
+        if (maybeSave() && !openFile(path)) {
+            removeRecentFile(path);
+            updateOpenButton();
+        }
+    });
+    auto *startLayout = new QVBoxLayout(m_startPage);
+    startLayout->setContentsMargins(QMargins());
+    startLayout->addWidget(m_openButton, 0, Qt::AlignHCenter);
+    startLayout->addSpacing(startPageSpacing);
+    startLayout->addWidget(m_recentTitle);
+    startLayout->addWidget(m_recentList);
+    m_startPage->hide();
     m_view->installEventFilter(this);
 
     if (m_phone)
@@ -516,12 +547,30 @@ void MainWindow::createActions()
     m_contentsAction->setToolTip(tr("The headings beside the document (Ctrl+T)"));
     view->addAction(m_contentsAction);
     view->addSeparator();
+    // the source's text or the contents' where they have the focus, else the document's
+    const auto zoom = [this](int steps) {
+        QWidget *focus = QApplication::focusWidget();
+        if (focus && (focus == m_editor || m_editor->isAncestorOf(focus)))
+            m_editor->zoomBy(std::pow(TextZoom::step, steps));
+        else if (focus && (focus == m_contents || m_contents->isAncestorOf(focus)))
+            m_contents->zoomBy(std::pow(TextZoom::step, steps));
+        else
+            m_view->zoomBy(steps);
+    };
     menuAction(view, QIcon::fromTheme(QStringLiteral("zoom-in")), tr("Zoom &In"), QKeySequence::ZoomIn, this,
-               [this] { m_view->zoomBy(1); });
+               [zoom] { zoom(1); });
     menuAction(view, QIcon::fromTheme(QStringLiteral("zoom-out")), tr("Zoom &Out"), QKeySequence::ZoomOut, this,
-               [this] { m_view->zoomBy(-1); });
+               [zoom] { zoom(-1); });
     menuAction(view, QIcon::fromTheme(QStringLiteral("zoom-original")), tr("&Actual Size"),
-               QKeySequence(Qt::CTRL | Qt::Key_0), this, [this] { m_view->setZoom(1.0); });
+               QKeySequence(Qt::CTRL | Qt::Key_0), this, [this] {
+                   QWidget *focus = QApplication::focusWidget();
+                   if (focus && (focus == m_editor || m_editor->isAncestorOf(focus)))
+                       m_editor->resetZoom();
+                   else if (focus && (focus == m_contents || m_contents->isAncestorOf(focus)))
+                       m_contents->resetZoom();
+                   else
+                       m_view->setZoom(1.0);
+               });
     view->addSeparator();
     m_lineNumbersAction = view->addAction(tr("Line &Numbers"));
     m_lineNumbersAction->setCheckable(true);
@@ -657,6 +706,12 @@ void MainWindow::loadSettings()
     }
     if (!m_splitter->restoreState(settings.value(QStringLiteral("window/splitter")).toByteArray()))
         m_splitter->setSizes({1, 1});
+    // On a phone the line between the source and the document is shown where it is dragged, and
+    // the two drawn at their new sizes once it is let go: resized with each step of a finger, both
+    // were laid out again and kept in step each time, and the line moved in jerks. (After the
+    // state above, which has its own say in this.)
+    if (m_phone)
+        m_splitter->setOpaqueResize(false);
     if (settings.value(QStringLiteral("view/editMode")).toString() == QStringLiteral("source"))
         m_editMode = Mode::Source;
 
@@ -667,6 +722,16 @@ void MainWindow::loadSettings()
     m_editor->setLineNumbersVisible(m_lineNumbersAction->isChecked());
     m_view->setMaxTextWidth(m_limitWidthAction->isChecked() ? DocumentView::defaultMaxTextWidth : 0);
     m_view->setZoom(settings.value(QStringLiteral("view/zoom"), 1.0).toDouble());
+    // the source's and the contents' text as made larger or smaller last
+    for (auto [widget, key] : {std::pair<QWidget *, const char *>{m_editor, "view/sourceTextSize"},
+                               std::pair<QWidget *, const char *>{m_contents, "view/contentsTextSize"}}) {
+        const double size = settings.value(QString::fromLatin1(key)).toDouble();
+        if (size >= TextZoom::minPointSize && size <= TextZoom::maxPointSize) {
+            QFont font = widget->font();
+            font.setPointSizeF(size);
+            widget->setFont(font);
+        }
+    }
 
     MarkdownRenderer::Options options;
     options.rawHtml = enumSetting(settings, QStringLiteral("render/rawHtml"), MarkdownRenderer::RawHtml::KnownTags,
@@ -693,6 +758,8 @@ void MainWindow::saveSettings() const
     settings.setValue(QStringLiteral("view/limitWidth"), m_limitWidthAction->isChecked());
     settings.setValue(QStringLiteral("view/lineNumbers"), m_lineNumbersAction->isChecked());
     settings.setValue(QStringLiteral("view/zoom"), m_view->zoomFactor());
+    settings.setValue(QStringLiteral("view/sourceTextSize"), m_editor->font().pointSizeF());
+    settings.setValue(QStringLiteral("view/contentsTextSize"), m_contents->font().pointSizeF());
     settings.setValue(QStringLiteral("render/rawHtml"), int(m_view->renderOptions().rawHtml));
 }
 
@@ -843,15 +910,44 @@ QString MainWindow::exportPath(const QString &title, const QString &suffix, cons
 
 void MainWindow::updateOpenButton()
 {
-    if (!m_openButton)
+    if (!m_startPage)
         return;
     const bool empty = m_path.isEmpty() && m_editor->document()->isEmpty();
-    m_openButton->setVisible(empty);
-    if (empty) {
-        m_openButton->adjustSize();
-        const QRect area = m_view->rect();
-        m_openButton->move(area.center() - m_openButton->rect().center());
-        m_openButton->raise();
+    m_startPage->setVisible(empty);
+    if (!empty)
+        return;
+    fillRecentStart();
+    const QRect area = m_view->rect();
+    m_startPage->setFixedWidth((std::min)(startPageWidth, area.width() - 2 * startPageMargin));
+    m_startPage->adjustSize();
+    m_startPage->move(area.center() - m_startPage->rect().center());
+    m_startPage->raise();
+}
+
+void MainWindow::fillRecentStart()
+{
+    m_recentList->clear();
+    const QStringList files = QSettings().value(QStringLiteral("recentFiles")).toStringList();
+    for (const QString &path : files) {
+        if (m_recentList->count() == recentShown)
+            break;
+        // an Android document cannot be looked for; a file that is gone is left out
+        const bool document = TextFile::isDocumentUri(path);
+        if (!document && !QFileInfo::exists(path))
+            continue;
+        const QString folder = document ? QString() : QDir::toNativeSeparators(QFileInfo(path).absolutePath());
+        auto *item = new QListWidgetItem(folder.isEmpty() ? displayName(path) : displayName(path) + u'\n' + folder,
+                                         m_recentList);
+        item->setData(Qt::UserRole, path);
+        item->setToolTip(nativePath(path));
+    }
+    const int count = m_recentList->count();
+    m_recentTitle->setVisible(count > 0);
+    m_recentList->setVisible(count > 0);
+    if (count > 0) {
+        // all of them, as long as they take less than half the page
+        const int rows = m_recentList->sizeHintForRow(0) * count + 2 * m_recentList->frameWidth();
+        m_recentList->setFixedHeight((std::min)(rows, m_view->height() / 2));
     }
 }
 
@@ -1481,7 +1577,10 @@ void MainWindow::fillRecentMenu()
         return;
     }
     m_recentMenu->addSeparator();
-    m_recentMenu->addAction(tr("&Clear List"), this, [] { QSettings().remove(QStringLiteral("recentFiles")); });
+    m_recentMenu->addAction(tr("&Clear List"), this, [this] {
+        QSettings().remove(QStringLiteral("recentFiles"));
+        updateOpenButton();
+    });
 }
 
 void MainWindow::updateTitle()
@@ -1580,7 +1679,14 @@ void MainWindow::showNewRelease()
     });
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     layout->addWidget(buttons);
-    dialog.resize(releaseNotesSize);
+    if (m_phone) {
+        // the buttons one over another: side by side they went past the screen's edge
+        buttons->setOrientation(Qt::Vertical);
+        QScroller::grabGesture(notes->viewport(), QScroller::LeftMouseButtonGesture);
+        fitPhoneWindow(&dialog, this);
+    } else {
+        dialog.resize(releaseNotesSize);
+    }
     dialog.exec();
 }
 
@@ -1703,6 +1809,7 @@ void MainWindow::setupPhoneLayout()
         }
     };
     keepShortcuts(menuBar()->actions());
+    qApp->installEventFilter(this);  // Android's Back in a dialog (eventFilter)
     m_editMode = Mode::Source;  // the source alone, as the swipe brings it; Split is a tap away
     // a finger scrolls the page itself; a scroll bar beside it costs each step
     m_view->setScrollIndicator();
@@ -1722,6 +1829,9 @@ void MainWindow::setupPhoneLayout()
     m_contents->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     m_contents->setStyleSheet(QStringLiteral("QTreeView::item { padding: 8px 0; }"));  // a finger's size
     QScroller::grabGesture(m_contents->viewport(), QScroller::LeftMouseButtonGesture);
+    // the files opened lately, on the empty page, the same
+    m_recentList->setStyleSheet(QStringLiteral("QListWidget::item { padding: 8px 0; }"));
+    QScroller::grabGesture(m_recentList->viewport(), QScroller::LeftMouseButtonGesture);
     connect(m_contents, &ContentsView::headingActivated, m_contentsPanel, &ContentsPanel::close);
     auto *contentsAction = new QAction(tr("&Contents"), this);
     contentsAction->setCheckable(true);
@@ -1879,6 +1989,15 @@ void MainWindow::keyPressEvent(QKeyEvent *event)
 
 bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 {
+    // Android's Back closes a dialog, as Escape does (which is all a dialog knows)
+    if (m_phone && event->type() == QEvent::KeyPress && static_cast<QKeyEvent *>(event)->key() == Qt::Key_Back) {
+        auto *widget = qobject_cast<QWidget *>(watched);
+        auto *dialog = widget ? qobject_cast<QDialog *>(widget->window()) : nullptr;
+        if (dialog && dialog->isVisible()) {
+            dialog->reject();
+            return true;
+        }
+    }
     // a pull from the phone's bar into the page (down from the top, sideways from the side)
     // brings the contents down
     const QEvent::Type type = event->type();

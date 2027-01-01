@@ -11,6 +11,8 @@ Today AI generates lot of complicated markdown files and often you need to read 
 A Markdown viewer that is an editor when asked. A file opens **rendered**, to be read;
 <kbd>Ctrl</kbd>+<kbd>E</kbd> brings the source in beside it, with a live preview, and takes it away again.
 
+![Qt Markdown View in Split: the contents, the source and the document beside it](images/screenshot.png)
+
 * Three views: **Rendered** (<kbd>Ctrl</kbd>+<kbd>1</kbd>), **Split** (<kbd>Ctrl</kbd>+<kbd>2</kbd>), **Source** (<kbd>Ctrl</kbd>+<kbd>3</kbd>)
 * Source and document scroll together by source line: the heading at the top of one is at the top of the other
 * Click or select something in the document and the source beside it goes there (selecting the same
@@ -33,6 +35,8 @@ A Markdown viewer that is an editor when asked. A file opens **rendered**, to be
 * Export to HTML, and to PDF with the pictures, the headings as the PDF's bookmarks, page numbers,
   and pages that end between paragraphs, not through them (also `qtmdview --pdf out.pdf file.md`)
 * Line numbers beside the source, as in any editor (*View → Line Numbers*)
+* The document, the source and the contents each larger or smaller: <kbd>Ctrl</kbd> with the
+  wheel, or *View → Zoom In / Out* for the one that has the focus; kept for the next time
 * Find in the document or in the source; a status bar with the line, the column and the counts
 * The system's colors, or light or dark ones, and any Qt style (*Edit → Preferences*);
   English and Ukrainian. A plain window with the system's title bar
@@ -45,7 +49,8 @@ A Markdown viewer that is an editor when asked. A file opens **rendered**, to be
   side); the contents pulled down from the bar; a finger scrolls, a long press selects, two
   fingers zoom. Opens Markdown files from its Open button or a file manager (*Open with*) and
   saves them back
-* With no file open, a big *Open a Markdown File* button in the middle of the page
+* With no file open, a big *Open a Markdown File* button in the middle of the page, and under it
+  the files opened lately
 
 Drawn by [litehtml](https://github.com/litehtml/litehtml), a small HTML/CSS engine: no web
 browser inside, and the program is a few megabytes.

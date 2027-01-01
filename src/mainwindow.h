@@ -17,6 +17,7 @@ class QAction;
 class QActionGroup;
 class QDockWidget;
 class QLabel;
+class QListWidget;
 class QLineEdit;
 class QMenu;
 class QPushButton;
@@ -86,6 +87,7 @@ private:
     bool phoneWide() const { return width() > height(); }
     // the big Open button, on the empty page while no file is open
     void updateOpenButton();
+    void fillRecentStart();
     bool contentsShown() const;
     void loadSettings();
     void saveSettings() const;
@@ -175,7 +177,10 @@ private:
     QToolBar *m_mainBar = nullptr;
     QAction *m_findAction = nullptr;
     QAction *m_openAction = nullptr;
+    QWidget *m_startPage = nullptr;  // over the empty page: Open, and the files opened lately
     QPushButton *m_openButton = nullptr;
+    QLabel *m_recentTitle = nullptr;
+    QListWidget *m_recentList = nullptr;
     QPushButton *m_copyButton = nullptr;  // on a phone, over the view while something is selected
 
     ReleaseCheck *m_releaseCheck = nullptr;

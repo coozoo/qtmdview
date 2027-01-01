@@ -57,11 +57,13 @@ HEADERS += \
     src/markdownhighlighter.h \
     src/markdownrenderer.h \
     src/pdfexport.h \
+    src/phonedialog.h \
     src/preferencesdialog.h \
     src/releasecheck.h \
     src/scrollindicator.h \
     src/sourceeditor.h \
     src/textfile.h \
+    src/textzoom.h \
     src/touchgestures.h \
     src/updater.h
 
