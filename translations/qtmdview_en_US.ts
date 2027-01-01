@@ -610,11 +610,11 @@ It is shown read-only, so that saving cannot put those marks into it for good. S
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Draw the document and the source with OpenGL</source>
+        <source>Draw with OpenGL</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Smoother scrolling on a slow processor; the graphics driver takes about 100 MB more memory. Changes after a restart.</source>
+        <source>The document and the source drawn by the graphics card: smoother scrolling on a slow processor, but its driver takes about 100 MB more memory. Changes after a restart.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

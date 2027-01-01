@@ -625,12 +625,12 @@ It is shown read-only, so that saving cannot put those marks into it for good. S
         <translation>Мова зміниться після перезапуску.</translation>
     </message>
     <message>
-        <source>Draw the document and the source with OpenGL</source>
-        <translation>Малювати документ і джерело через OpenGL</translation>
+        <source>Draw with OpenGL</source>
+        <translation>Малювати через OpenGL</translation>
     </message>
     <message>
-        <source>Smoother scrolling on a slow processor; the graphics driver takes about 100 MB more memory. Changes after a restart.</source>
-        <translation>Плавніше прокручування на повільному процесорі; графічний драйвер займає приблизно на 100 МБ більше пам’яті. Змінюється після перезапуску.</translation>
+        <source>The document and the source drawn by the graphics card: smoother scrolling on a slow processor, but its driver takes about 100 MB more memory. Changes after a restart.</source>
+        <translation>Документ і джерело малює відеокарта: плавніше прокручування на повільному процесорі, але її драйвер займає приблизно на 100 МБ більше пам’яті. Змінюється після перезапуску.</translation>
     </message>
     <message>
         <source>PDF export</source>

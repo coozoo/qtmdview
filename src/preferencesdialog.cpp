@@ -10,8 +10,11 @@
 #include <QGroupBox>
 #include <QLabel>
 #include <QMessageBox>
+#include <QScrollArea>
+#include <QScroller>
 #include <QStyleFactory>
 #include <QVBoxLayout>
+#include <QWindow>
 
 namespace {
 
@@ -52,16 +55,19 @@ PreferencesDialog::PreferencesDialog(QWidget *parent)
     m_language->addItem(QString::fromUtf8("Українська"), QStringLiteral("uk_UA"));
 
     auto *lookForm = new QFormLayout(look);
+    // a label over its field where the two do not fit side by side (a phone)
+    lookForm->setRowWrapPolicy(QFormLayout::WrapLongRows);
     lookForm->addRow(tr("Style:"), m_style);
     lookForm->addRow(tr("Colors:"), m_colors);
     lookForm->addRow(QString(), note(tr("Light and dark colors suit the Fusion style best."), look));
     lookForm->addRow(tr("Language:"), m_language);
     lookForm->addRow(QString(), note(tr("The language changes after a restart."), look));
 #ifndef Q_OS_ANDROID
-    m_openGL = new QCheckBox(tr("Draw the document and the source with OpenGL"), look);
+    m_openGL = new QCheckBox(tr("Draw with OpenGL"), look);
     lookForm->addRow(m_openGL);
-    lookForm->addRow(QString(), note(tr("Smoother scrolling on a slow processor; the graphics driver takes "
-                                        "about 100 MB more memory. Changes after a restart."), look));
+    lookForm->addRow(QString(), note(tr("The document and the source drawn by the graphics card: smoother "
+                                        "scrolling on a slow processor, but its driver takes about 100 MB "
+                                        "more memory. Changes after a restart."), look));
 #endif
 
     auto *pdf = new QGroupBox(tr("PDF export"), this);
@@ -72,6 +78,7 @@ PreferencesDialog::PreferencesDialog(QWidget *parent)
     m_pageSize->addItem(QStringLiteral("A5"), int(QPageSize::A5));
     m_pageSize->addItem(QStringLiteral("Legal"), int(QPageSize::Legal));
     auto *pdfForm = new QFormLayout(pdf);
+    pdfForm->setRowWrapPolicy(QFormLayout::WrapLongRows);
     pdfForm->addRow(note(tr("The headings become the PDF's bookmarks."), pdf));
     pdfForm->addRow(m_pageNumbers);
     pdfForm->addRow(tr("Paper:"), m_pageSize);
@@ -80,10 +87,25 @@ PreferencesDialog::PreferencesDialog(QWidget *parent)
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
+    // the settings in a scroll area, which on a desktop is as large as they are; on a phone turned
+    // sideways they are taller than the screen
+    auto *settings = new QWidget(this);
+    auto *settingsLayout = new QVBoxLayout(settings);
+    settingsLayout->setContentsMargins(QMargins());
+    settingsLayout->addWidget(look);
+    settingsLayout->addWidget(pdf);
+    settingsLayout->addStretch();
+    look->setParent(settings);
+    pdf->setParent(settings);
+    m_scroll = new QScrollArea(this);
+    m_scroll->setWidget(settings);
+    m_scroll->setWidgetResizable(true);
+    m_scroll->setFrameShape(QFrame::NoFrame);
+    m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_scroll->setMinimumSize(settings->sizeHint());
+
     auto *layout = new QVBoxLayout(this);
-    layout->addWidget(look);
-    layout->addWidget(pdf);
-    layout->addStretch();
+    layout->addWidget(m_scroll);
     layout->addWidget(buttons);
 
     select(m_style, Appearance::style());
@@ -97,6 +119,20 @@ PreferencesDialog::PreferencesDialog(QWidget *parent)
     const PdfExport::Options options = PdfExport::Options::load();
     m_pageNumbers->setChecked(options.pageNumbers);
     select(m_pageSize, int(options.pageSize));
+}
+
+void PreferencesDialog::fitWindow(QWidget *window)
+{
+    // laid out at the screen's width: wider and then squeezed to it, the notes were cut off
+    m_scroll->setMinimumSize(QSize());
+    QScroller::grabGesture(m_scroll->viewport(), QScroller::LeftMouseButtonGesture);
+    resize(window->size());
+    setWindowState(windowState() | Qt::WindowMaximized);
+    if (QWindow *handle = window->windowHandle()) {
+        const auto follow = [this, window] { resize(window->size()); };
+        connect(handle, &QWindow::widthChanged, this, follow);
+        connect(handle, &QWindow::heightChanged, this, follow);
+    }
 }
 
 void PreferencesDialog::accept()

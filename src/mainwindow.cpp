@@ -1164,6 +1164,8 @@ void MainWindow::updateCounts(const QString &text)
 void MainWindow::preferences()
 {
     PreferencesDialog dialog(this);
+    if (m_phone)
+        dialog.fitWindow(this);
     dialog.exec();
 }
 
