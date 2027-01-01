@@ -138,6 +138,10 @@ Open it with the program the system has for it?</source>
         <translation>Відкрити файл Markdown...</translation>
     </message>
     <message>
+        <source>Recent</source>
+        <translation>Нещодавні</translation>
+    </message>
+    <message>
         <source>Markdown (%1);;Text (*.txt);;All files (*)</source>
         <translation>Markdown (%1);;Текст (*.txt);;Усі файли (*)</translation>
     </message>
@@ -522,6 +526,10 @@ It is shown read-only, so that saving cannot put those marks into it for good. S
     <message>
         <source>Update Now</source>
         <translation>Оновити зараз</translation>
+    </message>
+    <message>
+        <source>Download the Update</source>
+        <translation>Завантажити оновлення</translation>
     </message>
     <message>
         <source>Open the Release Page</source>

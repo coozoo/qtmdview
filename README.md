@@ -42,8 +42,8 @@ A Markdown viewer that is an editor when asked. A file opens **rendered**, to be
   English and Ukrainian. A plain window with the system's title bar
 * Tells when a newer release is out (*Help → Check for Updates*, and once a day unless switched
   off): the AppImage and the Windows installer update themselves, checked against GitHub's
-  checksum; the zip, macOS and Android get the release page. Packages from Copr and the PPA are
-  updated by the system
+  checksum; on Android the browser downloads the new APK, which Android installs over the old one;
+  the zip and macOS get the release page. Packages from Copr and the PPA are updated by the system
 * On Android, a phone's layout: the document or the source, one at a time, swiped from one to the
   other, or both in Split (one above the other, side by side when turned, the bar then at the
   side); the contents pulled down from the bar; a finger scrolls, a long press selects, two
